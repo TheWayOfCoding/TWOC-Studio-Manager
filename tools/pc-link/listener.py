@@ -149,11 +149,14 @@ def obs_websocket_ready(host="127.0.0.1", port=4455, timeout=3.0):
     which proves the server is up. Auth happens at the protocol layer
     after the handshake, so no password is needed for readiness.
     """
+    import base64
+    import os
     import socket
 
+    nonce = base64.b64encode(os.urandom(16)).decode("ascii")
     request = (
         f"GET / HTTP/1.1\r\nHost: {host}:{port}\r\nUpgrade: websocket\r\n"
-        "Connection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+        f"Connection: Upgrade\r\nSec-WebSocket-Key: {nonce}\r\n"
         "Sec-WebSocket-Version: 13\r\n\r\n"
     ).encode("ascii")
     try:
