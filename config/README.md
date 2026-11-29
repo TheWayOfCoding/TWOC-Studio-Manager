@@ -155,9 +155,9 @@ Set ids are system-generated from the label (slug + numeric suffix on
 collision) and stay fixed once created; the label is the display name.
 Light values use preset vocabulary (`power`, `intensity`, `cct`,
 `hue`, `saturation`, `page`, `transport`); IR strips take `power` +
-`color`; screens take `theme` + `text` + `animation` (theme/animation
-options served from the screen driver); other controllable types take
-flat values. `page` is GVM-panel-only; `transport` (`ble`/`dmx`) saves
+`color`; screens take `theme` + `text` + `animation` + `text_style`
+(theme/animation/font/size options served from the screen driver);
+other controllable types take flat values. `page` is GVM-panel-only; `transport` (`ble`/`dmx`) saves
 only on dual-address fixtures and reset applies it first, routing the
 look through the picked interface. Numeric spans come from each
 fixture's profile spec via the shared ranges resolver

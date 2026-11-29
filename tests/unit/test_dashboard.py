@@ -22,7 +22,7 @@ def test_dashboard_structure():
         "orchDirect(",
         "orchSave(",
         "orchRestore(",
-        'id="orch-preset-id"',
+        'id="orch-preset-name"',
         'id="orch-restore"',
         'data-panel="modalities"',
         'id="modality-pick"',
@@ -41,7 +41,6 @@ def test_dashboard_structure():
         assert marker in html
     for gone in (
         'data-panel="modes"',
-        'data-panel="presets"',
         'data-panel="presentations"',
         "applyMode(",
         "applyPreset(",
@@ -85,10 +84,18 @@ def test_dashboard_structure():
         "obsSwitch(",
         "obsStream(",
         "obsCollection(",
+        "obsScreenshot(",
+        "obsShotMode(",
+        'id="obs-shot-btn"',
+        'id="obs-shot-preview"',
+        'id="obs-shot"',
+        ">Save screenshot to OBS folder</button>",
+        "preview: true",
         "/obs/status",
         "/obs/switch",
         "/obs/stream",
         "/obs/collection",
+        "/obs/screenshot",
         'data-panel="pcobs"',
         'id="pcobs-collection"',
         'id="pcobs-scene"',
@@ -169,6 +176,52 @@ def test_dashboard_session_recording_static():
     assert "recordPlugSwitches(" in _slice("async function zonePower(", "async function zoneObsAuto(")
     assert "recordPlugSwitches(" in _slice("async function powerAllOff(", "let ORCH_CANDIDATE")
     assert "recordOrchDirectives(" in _slice("async function orchDirect(", "async function orchSave(")
+
+
+@pytest.mark.unit
+def test_orchestrator_layout_static():
+    """Orchestrator card: separated sections, scoped restore, auto-direct, presets.
+
+    File read, not HTTP: must stay green without a socket bind.
+    """
+    from pathlib import Path as PathLib
+
+    html = (PathLib(__file__).resolve().parents[2] / "backend" / "app" / "static" / "index.html").read_text(
+        encoding="utf-8"
+    )
+    for marker in (
+        'class="orch-sec"',
+        'affect <select id="orch-targets"',
+        '<input type="checkbox" id="orch-mic-auto" checked>',
+        "orchDirect(said)",
+        "{request: prompt",
+        "value === prompt",
+        "{request: prompt, error",
+        'id="orch-preset-name"',
+        'id="orch-preset-list"',
+        "<datalist",
+        "presetSlug(",
+        "ORCH_PRESETS",
+        'data-panel="presets"',
+        'id="preset-pick"',
+        'id="preset-out"',
+        "presetApply(",
+        "presetRefresh(",
+        'id="orch-allow-scenes"',
+        'id="orch-full-power"',
+        'id="orch-allow-audio"',
+        "allow_scenes",
+        "ignore_caps",
+        "allow_audio",
+    ):
+        assert marker in html
+    assert "orch-preset-id" not in html
+    assert html.count('class="orch-sec"') >= 4
+    # Restore sits below the scope selectors and describes its scoped behavior.
+    assert html.index('id="orch-scope-lights"') < html.index('id="orch-restore"')
+    assert "Restore defaults for selection" in html
+    # The presets panel applies through the general preset endpoint.
+    assert '/presets/" + id + "/apply' in html
 
 
 @pytest.mark.unit

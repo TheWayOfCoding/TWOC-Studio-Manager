@@ -22,6 +22,7 @@ class PushBody(BaseModel):
     text: str | None = None
     text_ttl_s: int | None = None
     animation: str | None = None
+    text_style: dict | None = None
 
 
 class AudioBody(BaseModel):
@@ -60,7 +61,8 @@ def screen_push(body: PushBody):
     """Push theme/text to one backdrop screen. Explicit human trial (Bench)."""
     log.debug("screen push")
     result = _module(body.screen).push(
-        body.screen, body.theme, body.text, body.text_ttl_s, body.animation
+        body.screen, body.theme, body.text, body.text_ttl_s, body.animation,
+        body.text_style,
     )
     return {"ok": result.ok, "state": result.state, "error": result.error}
 

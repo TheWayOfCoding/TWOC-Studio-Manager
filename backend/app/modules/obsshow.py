@@ -22,7 +22,8 @@ class ObsShowModule(Module):
         return {
             "module": self.name,
             "transports": sorted(self.drivers),
-            "actions": ["state", "scenes", "switch", "stream-status", "collections", "collection"],
+            "actions": ["state", "scenes", "switch", "stream-status", "collections",
+                        "collection", "screenshot", "screenshot-data", "record-directory"],
             "guarded": ["stream start/stop need explicit confirmation"],
         }
 
@@ -78,3 +79,49 @@ class ObsShowModule(Module):
         if not collection:
             raise ObsModuleError("set_collection needs a collection name")
         return self.drivers["ws"].apply({"action": "collection", "collection": collection})
+
+    def screenshot_source(self, source, image_format="png", file_path=None,
+                          width=None, height=None, quality=None):
+        """Trigger OBS to save a source screenshot to its own disk.
+
+        Scene names work (scenes are sources to OBS). The file lands on
+        the OBS machine at file_path — nothing comes back to the hub but
+        OBS's success/failure. Sizing is optional: OBS scales to
+        imageWidth/Height when given, else full resolution.
+        """
+        if not source:
+            raise ObsModuleError("screenshot_source needs a source name")
+        if not file_path:
+            raise ObsModuleError("screenshot_source needs a file path on the OBS machine")
+        command = {"action": "screenshot", "source": source, "imageFormat": image_format,
+                   "imageFilePath": file_path}
+        if width is not None:
+            command["imageWidth"] = width
+        if height is not None:
+            command["imageHeight"] = height
+        if quality is not None:
+            command["imageCompressionQuality"] = quality
+        return self.drivers["ws"].apply(command)
+
+    def record_directory(self):
+        """OBS's own output folder (hotkey screenshots land here too)."""
+        return self.drivers["ws"].apply({"action": "record-directory"})
+
+    def screenshot_data_source(self, source, image_format="png", width=None, height=None, quality=None):
+        """Pull a source screenshot back to the hub as a data: URI image.
+
+        Scene names work (scenes are sources to OBS). The state carries
+        OBS's imageData for dashboard previews; nothing is written on the
+        OBS machine. Sizing is optional: OBS scales to imageWidth/Height
+        when given, else full resolution.
+        """
+        if not source:
+            raise ObsModuleError("screenshot_data_source needs a source name")
+        command = {"action": "screenshot-data", "source": source, "imageFormat": image_format}
+        if width is not None:
+            command["imageWidth"] = width
+        if height is not None:
+            command["imageHeight"] = height
+        if quality is not None:
+            command["imageCompressionQuality"] = quality
+        return self.drivers["ws"].apply(command)

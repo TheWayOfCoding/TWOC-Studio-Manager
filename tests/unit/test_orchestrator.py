@@ -190,6 +190,21 @@ def test_manifest_screen_options_list_themes_and_animations(modes):
 
 
 @pytest.mark.unit
+def test_manifest_screen_options_list_fonts_and_sizes(modes):
+    """The orchestrator sees the caption pen vocabulary (no audio gate)."""
+    from app.orchestrator.director import PROMPT_TEMPLATE
+
+    options = build_manifest(modes.registry)["screen_options"]
+    assert "system" in options["fonts"]
+    assert "display" in options["fonts"]
+    assert "medium" in options["sizes"]
+    assert "xl" in options["sizes"]
+    assert "xxl" in options["sizes"]
+    assert "xxxl" in options["sizes"]
+    assert "text_style" in PROMPT_TEMPLATE
+
+
+@pytest.mark.unit
 def test_manifest_zones_list_directable_members(modes):
     manifest = build_manifest(modes.registry)
     assert sorted(zone["id"] for zone in manifest["zones"]) == ["bench", "desk"]
@@ -457,6 +472,31 @@ def test_save_preset_roundtrip_validates_persists_reloads(tmp_path):
 
 
 @pytest.mark.unit
+def test_save_preset_allows_scenes_on_explicit_save(tmp_path):
+    """A save click is explicit: scene looks save and apply as presets."""
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    client = TestClient(app)
+    with _tmp_local_studio(tmp_path) as studio_dir:
+        body = {
+            "preset_id": "candle",
+            "label": "Candle",
+            "lights": {"demo-key": {"scene": 3}},
+        }
+        saved = client.post("/api/studios/x/orchestrator/save-preset", json=body)
+        assert saved.status_code == 200
+        on_disk = json.loads((studio_dir / "presets.json").read_text(encoding="utf-8"))
+        assert on_disk["candle"]["lights"] == {"demo-key": {"scene": 3}}
+        applied = client.post("/api/studios/x/presets/candle/apply", json={})
+        assert applied.status_code == 200
+        # Example studio wires no light drivers, so execution skips (a scene
+        # refusal would be a 422 instead); ready-path coverage is in test_modes.
+        assert applied.json()["subsystems"]["lights"]["status"] == "skipped"
+
+
+@pytest.mark.unit
 def test_save_preset_refuses_tracked_and_unknown_studios():
     from fastapi.testclient import TestClient
 
@@ -579,3 +619,162 @@ def test_manifest_and_scope_include_lightstrip(modes):
     body = SimpleNamespace(scope_mode="zones", scope_zones=[zone], scope_lights=[])
     allowed, _ = _resolve_scope(modes.registry, body)
     assert "strip" in allowed
+
+
+@pytest.mark.unit
+def test_manifest_reports_per_light_scenes(modes):
+    """Each light says whether it plays scenes (profile FX list, transport-aware)."""
+    modes.registry._devices["ninja-x"] = {
+        "id": "ninja-x",
+        "name": "Ninja X",
+        "type": "light",
+        "zone": "pc",
+        "profile": "viltrox-ninja-10",
+        "controllable": True,
+        "driver": "ninja",
+        "driverAddress": {"channel": 3, "group": "A"},
+        "usual": {"intensity": 7},
+    }
+    assert build_manifest(modes.registry)["lights"]["ninja-x"]["scenes"] is True
+    modes.registry._devices["ninja-x"]["driver"] = "dmx"
+    modes.registry._devices["ninja-x"]["driverAddress"] = {
+        "channel": 3, "group": "A", "dmx": {"dimmer": 1, "cct": 2},
+    }
+    modes.registry._devices["ninja-x"]["transport"] = "ble"
+    assert build_manifest(modes.registry)["lights"]["ninja-x"]["scenes"] is True
+    modes.registry._devices["ninja-x"]["transport"] = "dmx"
+    assert build_manifest(modes.registry)["lights"]["ninja-x"]["scenes"] is False
+    modes.registry._devices["demo-rgb"]["driver"] = "gvm"
+    assert build_manifest(modes.registry)["lights"]["demo-rgb"]["scenes"] is True
+    assert build_manifest(modes.registry)["lights"]["demo-key"]["scenes"] is False
+
+
+@pytest.mark.unit
+def test_orchestrate_scenes_refused_by_default(modes):
+    """Without the scenes permission, a scene directive fails the look."""
+
+    class SceneProvider(MockProvider):
+        def direct(self, prompt, targets, manifest):
+            return {"lights": {"demo-key": {"scene": 3}}, "screens": {}}
+
+    with pytest.raises(ModesError, match="scene"):
+        orchestrate(SceneProvider(), modes, "candle", "lights")
+
+
+@pytest.mark.unit
+def test_orchestrate_scenes_apply_when_allowed(modes):
+    """The scenes permission carries scene directives through to the drivers."""
+
+    class SceneProvider(MockProvider):
+        def direct(self, prompt, targets, manifest):
+            return {"lights": {"demo-key": {"scene": 3, "intensity": 20}}, "screens": {}}
+
+    outcome = orchestrate(SceneProvider(), modes, "candle", "lights", allow_scenes=True)
+    assert outcome["apply"]["subsystems"]["lights"]["status"] == "ready"
+    assert outcome["permissions"] == {"scenes": True, "full_power": False, "audio": False}
+    assert any("scene" in note for note in outcome["critique"])
+
+
+@pytest.mark.unit
+def test_manifest_gates_scene_and_audio_options(modes):
+    """Scene/audio vocabularies only appear when the matching permission is on."""
+    plain = build_manifest(modes.registry)
+    assert plain["permissions"] == {"scenes": False, "full_power": False, "audio": False}
+    assert "scene_options" not in plain
+    assert "tracks" not in plain["screen_options"]
+    assert "fx" not in plain["screen_options"]
+    unlocked = build_manifest(modes.registry, {"scenes": True, "full_power": True, "audio": True})
+    assert unlocked["permissions"] == {"scenes": True, "full_power": True, "audio": True}
+    assert unlocked["scene_options"]["gvm"] == {"scenes": "1-18", "names": {"3": "Candle"}}
+    assert "Candlelight" in unlocked["scene_options"]["ninja"]
+    assert "eurobeat" in unlocked["screen_options"]["tracks"]
+    assert "applause" in unlocked["screen_options"]["fx"]
+
+
+@pytest.mark.unit
+def test_prompt_rules_follow_permissions():
+    """The prompt teaches exactly the permissions the user granted."""
+    from app.orchestrator.director import PROMPT_TEMPLATE, prompt_rules
+
+    off = prompt_rules({"permissions": {"scenes": False, "full_power": False, "audio": False}})
+    assert "never emit scene" in off["scenes"]
+    assert "never emit track" in off["audio"]
+    on = prompt_rules({"permissions": {"scenes": True, "full_power": True, "audio": True}})
+    assert "photo-risk" in on["scenes"]
+    assert "bare number" in on["scenes"]
+    assert "with scenes true" in on["scenes"]
+    assert "full" in on["caps"].lower()
+    rendered = PROMPT_TEMPLATE % {"targets": "both", "manifest": "{}", "prompt": "x", **off}
+    assert "never emit scene" in rendered
+
+
+@pytest.mark.unit
+def test_orchestrate_full_power_lifts_cap(modes):
+    """ignore_caps skips the orchCap ceiling but keeps range/step clamping."""
+    modes.registry._devices["demo-key"]["orchCap"] = {"intensity": 10}
+
+    class BrightProvider(MockProvider):
+        def direct(self, prompt, targets, manifest):
+            return {"lights": {"demo-key": {"intensity": 60}}, "screens": {}}
+
+    capped = orchestrate(BrightProvider(), modes, "bright", "lights")
+    assert capped["apply"]["subsystems"]["lights"]["capped"] == [
+        {"target": "demo-key", "key": "intensity", "asked": 60, "capped": 10}
+    ]
+    full = orchestrate(BrightProvider(), modes, "bright", "lights", ignore_caps=True)
+    assert full["apply"]["subsystems"]["lights"]["capped"] == []
+    assert full["permissions"]["full_power"] is True
+
+
+@pytest.mark.unit
+def test_orchestrate_audio_stripped_unless_allowed():
+    """Bed/fx directives without the audio permission are reported, never played."""
+    from app.drivers.screen import ScreenDriver
+    from app.modules.screens import ScreensModule
+    from app.registry import Registry
+
+    loaded = {
+        "studio": {"id": "s"},
+        "devices": [
+            {
+                "id": "orch-wall",
+                "name": "Orch Wall",
+                "type": "screen",
+                "zone": "desk",
+                "controllable": True,
+                "driver": "screen",
+            }
+        ],
+        "zones": [{"id": "desk", "label": "Desk"}],
+        "modes": [],
+        "presets": {},
+    }
+    module = ModesModule(
+        "modes",
+        Registry.from_loaded(loaded, {}),
+        screens=ScreensModule("screens", {"orch-wall": ScreenDriver("orch-wall")}).apply_mapping,
+    )
+
+    class LoudProvider(MockProvider):
+        def direct(self, prompt, targets, manifest):
+            return {"lights": {}, "screens": {"orch-wall": {"theme": "warm", "track": "eurobeat"}}}
+
+    quiet = orchestrate(LoudProvider(), module, "party", "screens")
+    assert quiet["directives"]["screens"] == {"orch-wall": {"theme": "warm"}}
+    assert quiet["stripped"] == [{"target": "orch-wall", "keys": ["track"], "reason": "audio not permitted"}]
+    loud = orchestrate(LoudProvider(), module, "party", "screens", allow_audio=True)
+    assert loud["stripped"] == []
+    assert ScreenDriver("orch-wall").get_state().state["track"] == "eurobeat"
+
+
+@pytest.mark.unit
+def test_orchestrate_scene_string_coerced(modes):
+    """A model-emitted scene number as a string still lands (no 422)."""
+    modes.registry._devices["demo-key"]["driver"] = "gvm"
+
+    class StringSceneProvider(MockProvider):
+        def direct(self, prompt, targets, manifest):
+            return {"lights": {"demo-key": {"scene": "1", "intensity": 20}}, "screens": {}}
+
+    outcome = orchestrate(StringSceneProvider(), modes, "rave", "lights", allow_scenes=True)
+    assert outcome["apply"]["subsystems"]["lights"]["status"] == "ready"

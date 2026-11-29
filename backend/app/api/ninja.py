@@ -19,6 +19,7 @@ from ..drivers.ninja_ble import (
     address_byte,
     scene_index,
 )
+from ..modules.modes import device_plays_scenes, effective_family
 from ..modules.ninja import NinjaModule, NinjaModuleError, scene_risk
 from ..registry import UnknownDeviceError
 
@@ -44,6 +45,7 @@ class SetBody(TargetBody):
     gm: int | None = None
     preset: int | None = None
     scene: int | str | None = None
+    exit_scene: bool = False
     repeats: int = 2
     allow_bright: bool = False
     allow_intense: bool = False
@@ -55,13 +57,17 @@ class RawBody(TargetBody):
 
 
 def _ninja_devices(request):
-    """Yield (studio_id, device) for Ninja-configured lights, sorted."""
+    """Yield (studio_id, device) for lights currently on the BLE interface, sorted.
+
+    Dual-protocol fixtures list while their transport sits on BLE (even
+    when their declared driver is DMX) and drop off on DMX.
+    """
     registries = request.app.state.registries
     for studio_id in sorted(registries):
         registry = registries[studio_id]
         for device_id in registry.device_ids:
             device = registry.get_device(device_id)
-            if device.get("driver") != NINJA_DRIVER:
+            if effective_family(device) != NINJA_DRIVER:
                 continue
             addr = device.get("driverAddress") or {}
             if addr.get("channel") is None or addr.get("group") is None:
@@ -177,10 +183,11 @@ def _module(channel, group, mock, repeats, default_cct=None):
 
 @router.get("/api/testbench/ninja/lights")
 def ninja_lights(request: Request):
-    """Configured lights as [{id, name, studio, channel, group}]."""
+    """Configured lights as [{id, name, studio, channel, group, scenes}]."""
     lights = []
     for studio_id, device in _ninja_devices(request):
         addr = device.get("driverAddress") or {}
+        registry = request.app.state.registries[studio_id]
         lights.append(
             {
                 "id": f"{studio_id}/{device['id']}",
@@ -188,6 +195,7 @@ def ninja_lights(request: Request):
                 "studio": studio_id,
                 "channel": addr["channel"],
                 "group": addr["group"],
+                "scenes": device_plays_scenes(registry, device["id"]),
             }
         )
     return {"lights": lights}
@@ -195,7 +203,7 @@ def ninja_lights(request: Request):
 
 @router.get("/api/testbench/ninja/scenes")
 def ninja_scenes():
-    """Scene index (0-9) + name + photo-risk table from the capture."""
+    """Scene index (0-15) + name + photo-risk table from the capture."""
     from ..drivers.ninja_ble import SCENES
 
     return {
@@ -228,11 +236,13 @@ def ninja_state(body: TargetBody, request: Request):
 
 @router.post("/api/testbench/ninja/set")
 def ninja_set(body: SetBody, request: Request):
-    """Apply a look in power, brightness, cct, gm, preset, scene order.
+    """Apply a look in exit, power, brightness, cct, gm, preset, scene order.
 
     Explicit human trial (Bench). Brightness past 10% needs allow_bright;
-    scenes need allow_intense. mock=true dry-runs (returns the payload
-    that would send). Every send is one complete broadcast look.
+    scenes need allow_intense. exit_scene leaves scene mode for a steady
+    look and is always allowed (the safe direction). mock=true dry-runs
+    (returns the payload that would send). Every send is one complete
+    broadcast look.
     """
     channel, group, default_cct = _resolve_target(body, request)
     _check_repeats(body.repeats)
@@ -245,10 +255,19 @@ def ninja_set(body: SetBody, request: Request):
             resolved_scene = scene_index(body.scene)
         except NinjaError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if body.light is not None:
+            studio_id, device_id = body.light.split("/", 1)
+            registry = request.app.state.registries.get(studio_id)
+            if registry is not None and not device_plays_scenes(registry, device_id):
+                raise HTTPException(
+                    status_code=422, detail=f"{device_id} does not play scenes"
+                )
     else:
         resolved_scene = None
     module = _module(channel, group, body.mock, body.repeats, default_cct)
     requested = []
+    if body.exit_scene:
+        requested.append(("exit_scene", lambda: module.exit_scene()))
     if body.power is not None:
         requested.append(("power", lambda: module.set_power(body.power == "on")))
     look = {}

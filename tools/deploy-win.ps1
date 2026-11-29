@@ -4,8 +4,11 @@
 # then on the Hub host in an elevated PowerShell append your id_ed25519.pub
 # to C:\ProgramData\ssh\administrators_authorized_keys and lock it down:
 #   icacls C:\ProgramData\ssh\administrators_authorized_keys /inheritance:r /grant SYSTEM:F /grant Administrators:F
-# Afterwards: powershell -ExecutionPolicy Bypass -File tools\deploy-win.ps1 -TargetHost <hub-ip>
+# Afterwards: pwsh -NoProfile -ExecutionPolicy Bypass -File tools\deploy-win.ps1 -TargetHost <hub-ip>
 # (or set STUDIO_HUB_HOST once on this PC and run it bare)
+# Run under PowerShell 7 (pwsh): Windows PowerShell 5.1 auto-loads the
+# PowerShell 7 Store archive module, whose Expand-Archive cannot bind on
+# .NET Framework. Remote hub steps still target the hub's own powershell.
 # First-ever deploy still needs tools\win-bootstrap.ps1 run on the host once
 # (this script restarts a task that must already exist).
 #

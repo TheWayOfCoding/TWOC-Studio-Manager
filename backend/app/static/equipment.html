@@ -28,7 +28,7 @@
 <button class="primary" onclick="znMove()">Move</button></div>
 <div id="zn-out"></div></div>
 <div class="card"><h2>Default sets</h2>
-<p class="lede">Named equipment-value snapshots for this studio. The assigned studio default seeds the Control page and powers one-click reset everywhere. Pick equipment from the dropdowns below (spans come from each fixture's profile) or paste JSON directly — both save through the same gate. Strips take power + color; screens take theme + text + animation; plugs take on/off.</p>
+<p class="lede">Named equipment-value snapshots for this studio. The assigned studio default seeds the Control page and powers one-click reset everywhere. Pick equipment from the dropdowns below (spans come from each fixture's profile) or paste JSON directly — both save through the same gate. Strips take power + color; screens take theme + text + animation + text_style; plugs take on/off.</p>
 <div class="row"><label class="field">studio default <select id="ds-default"></select></label>
 <button class="primary" onclick="dsAssign()">Assign</button><button onclick="dsClear()">Clear</button></div>
 <div id="ds-list"></div>
@@ -498,6 +498,49 @@ function dsTextRow(isEdit, id, key, cur, extra) {
   return '<div class="row"><label class="field">' + key + ' <input type="text" value="' + val +
     '" ' + (extra || "") + ' onchange="dsTextSet(' + isEdit + ",'" + id + "','" + key + "',this)\"></label></div>";
 }
+function dsStyleSet(isEdit, id, sub, el, kind) {
+  const t = dsTarget(isEdit);
+  const st = t.dev[id].text_style = t.dev[id].text_style || {};
+  if (kind === "check") {
+    if (el.checked) st[sub] = true; else delete st[sub];
+  } else if (sub === "outline_color") {
+    if (el.value === "") delete st.outline;
+    else st.outline = {color: el.value, width: (st.outline && st.outline.width) || 0};
+  } else if (sub === "outline_width") {
+    const w = el.value === "" ? 0 : parseInt(el.value, 10);
+    st.outline = {color: (st.outline && st.outline.color) || "#000000", width: isNaN(w) ? 0 : w};
+  } else {
+    if (el.value === "") delete st[sub];
+    else st[sub] = el.value;
+  }
+  if (!Object.keys(st).length) delete t.dev[id].text_style;
+  dsSyncJSON(isEdit);
+}
+function dsStyleRows(isEdit, id, r, cur) {
+  const st = cur.text_style || {};
+  const fonts = ((r.values || {}).font || {}).choices || [];
+  const sizes = ((r.values || {}).size || {}).choices || [];
+  const sel = (sub, choices) => {
+    const opts = ['<option value="">(unset)</option>'].concat(choices.map((o) =>
+      '<option value="' + o + '"' + (st[sub] === o ? " selected" : "") + ">" + o + "</option>"));
+    if (st[sub] !== undefined && choices.indexOf(st[sub]) < 0)
+      opts.push('<option value="' + esc(st[sub]) + '" selected>' + esc(st[sub]) + " (kept)</option>");
+    return '<div class="row"><label class="field">text_style.' + sub + ' <select onchange="dsStyleSet(' + isEdit + ",'" + id + "','" + sub + "',this)\">" + opts.join("") + "</select></label></div>";
+  };
+  let h = sel("font", fonts) + sel("size", sizes);
+  h += '<div class="row"><label class="field"><input type="checkbox"' + (st.bold ? " checked" : "") +
+    ' onchange="dsStyleSet(' + isEdit + ",'" + id + "','bold',this,'check')\"> text_style.bold</label>'" +
+    '<label class="field"><input type="checkbox"' + (st.italic ? " checked" : "") +
+    ' onchange="dsStyleSet(' + isEdit + ",'" + id + "','italic',this,'check')\"> text_style.italic</label></div>";
+  h += '<div class="row"><label class="field">text_style.color <input type="text" value="' + esc(st.color || "") +
+    '" placeholder="#eeeeee" onchange="dsStyleSet(' + isEdit + ",'" + id + "','color',this)\"></label></div>";
+  const ol = st.outline || {};
+  h += '<div class="row"><label class="field">text_style.outline.color <input type="text" value="' + esc(ol.color || "") +
+    '" placeholder="#000000" onchange="dsStyleSet(' + isEdit + ",'" + id + "','outline_color',this)\"></label>" +
+    '<label class="field">width <input type="number" min="0" max="12" value="' + (ol.width === undefined ? "" : ol.width) +
+    '" style="width:4em" onchange="dsStyleSet(' + isEdit + ",'" + id + "','outline_width',this)\"></label></div>";
+  return h;
+}
 function dsCard(isEdit, id) {
   const r = dsRange(id), cur = dsTarget(isEdit).dev[id] || {};
   const meta = DS_DEVLIST.find((d) => d.id === id) || {};
@@ -521,6 +564,7 @@ function dsCard(isEdit, id) {
     h += dsTextRow(isEdit, id, "theme", cur, 'list="ds-screen-themes" placeholder="pick or type a theme"');
     h += dsTextRow(isEdit, id, "text", cur, "");
     h += dsChoiceRow(isEdit, id, "animation", ((r.values || {}).animation || {}).choices || [], cur);
+    h += dsStyleRows(isEdit, id, r, cur);
   } else {
     const pairs = dsGenPairs(isEdit, id);
     pairs.forEach(([k, v], ix) => {
@@ -718,8 +762,9 @@ async function eqReset() {
     const where = studio() + "/" + id;
     if (d.type === "screen") {
       await jpost("/api/testbench/screen/push", JSON.stringify({screen: id,
-        theme: dv.theme || "", text: dv.text || "", animation: dv.animation || ""}));
-      eqSessWrite(id, {theme: dv.theme || "", text: dv.text || "", animation: dv.animation || ""});
+        theme: dv.theme || "", text: dv.text || "", animation: dv.animation || "",
+        text_style: dv.text_style || {font: "system", size: "medium", bold: false, italic: false, color: "#eeeeee", outline: null}}));
+      eqSessWrite(id, {theme: dv.theme || "", text: dv.text || "", animation: dv.animation || "", text_style: dv.text_style});
       steps.push("pushed " + (dv.theme || "default theme"));
     } else if (d.driver === "ir") {
       if (dv.power !== undefined) {

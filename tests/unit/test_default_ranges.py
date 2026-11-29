@@ -187,6 +187,8 @@ def test_ranges_screen_choices_page_and_transport_shapes(tmp_path):
         assert "work" in screen["theme"]["choices"] and "live" in screen["theme"]["choices"]
         assert "fireplace" in screen["animation"]["choices"]
         assert screen["animation"]["strict"] is True
+        assert "serif" in screen["font"]["choices"]
+        assert "medium" in screen["size"]["choices"]
         assert "page" in devices["demo-key"]["values"]  # mock panel keeps pages
         assert "page" not in devices["t-ninja"]["values"]
         assert "page" not in devices["dual-1"]["values"]

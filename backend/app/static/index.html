@@ -31,6 +31,9 @@
 <div class="row" id="obs"><label class="field">scene <select id="obs-scene"></select></label><button onclick="obsCut()">Cut to scene</button></div>
 <div class="row"><label class="field">collection <select id="obs-collection"></select></label><button onclick="obsCollection()">Switch collection</button></div>
 <div class="row"><label class="field"><input type="checkbox" id="obs-confirm"> confirm stream start/stop</label><button onclick="obsStream('start')">Start stream</button><button onclick="obsStream('stop')">Stop stream</button></div>
+<div class="row"><button id="obs-shot-btn" onclick="obsScreenshot()">Save screenshot to OBS folder</button><span class="hint">lands in OBS's own output folder</span></div>
+<div class="row"><label class="field"><input type="checkbox" id="obs-shot-preview" onchange="obsShotMode()"> preview in hub instead of saving</label></div>
+<div class="row"><img id="obs-shot" alt="OBS screenshot preview" style="max-width:100%;display:none"></div>
 <div id="obs-out"></div></div>
 <div class="card" data-panel="pcobs"><h2>PC link — start OBS</h2>
 <p class="hint">Manual OBS start over the audio wire — separate from zone/mode auto-boot. The tones reach the logged-in seat; pick the button matching the listener to address. Stop halts the pinging.</p>
@@ -55,23 +58,35 @@
 <div class="row"><label class="field"><input type="checkbox" id="hub-sd-confirm"> I understand the hub will power down</label><button class="danger" onclick="hubShutdown()">Power down hub</button></div>
 <div id="hub-out"></div></div>
 <div class="card span" data-panel="orchestrator"><h2>Orchestrator</h2>
-<div><textarea id="orch-prompt" rows="6" placeholder="cozy interview"></textarea></div>
-<div class="row"><select id="orch-targets"><option value="both">lights+screen</option>
-<option value="lights">lights</option><option value="screens">screen</option></select>
-<select id="orch-provider"><option value="local" selected>local</option><option value="free">free</option><option value="meta">meta</option></select>
-<button class="primary" onclick="orchDirect()">Direct</button> <button id="orch-mic" onclick="orchMic()">Mic</button> <button id="orch-mic-stop" onclick="orchMicStop()">Stop mic</button> <button id="orch-restore" onclick="orchRestore()">Restore defaults</button>
-<label class="field"><input type="checkbox" id="orch-mic-auto"> auto-direct on hear</label></div>
+<div class="orch-sec"><textarea id="orch-prompt" rows="6" placeholder="cozy interview"></textarea></div>
+<div class="orch-sec"><div class="row"><label class="field">provider <select id="orch-provider"><option value="local" selected>local</option><option value="free">free</option><option value="meta">meta</option></select></label>
+<label class="field">affect <select id="orch-targets"><option value="both">lights+screen</option>
+<option value="lights">lights</option><option value="screens">screen</option></select></label>
+<button class="primary" onclick="orchDirect()">Direct</button> <button id="orch-mic" onclick="orchMic()">Mic</button> <button id="orch-mic-stop" onclick="orchMicStop()">Stop mic</button>
+<label class="field"><input type="checkbox" id="orch-mic-auto" checked> auto-direct on hear</label></div>
+<div class="row"><span class="hint">let the AI use:</span>
+<label class="field"><input type="checkbox" id="orch-allow-scenes"> light scenes (incl. strobes)</label>
+<label class="field"><input type="checkbox" id="orch-full-power"> full power (ignore AI caps)</label>
+<label class="field"><input type="checkbox" id="orch-allow-audio"> kiosk audio beds</label></div>
 <p class="hint" id="orch-mic-hint">Voice needs Chrome or Edge over https. Chrome uses its own selected
 microphone (chrome://settings/content/microphone) — not necessarily the Windows default. Brave and
-hardened browsers provide no speech service: type the prompt instead.</p>
-<div class="row" id="orch-scope"><label><input type="radio" name="orch-scope-mode" value="all" checked onchange="scopeRefresh()"> all</label>
+hardened browsers provide no speech service: type the prompt instead.</p></div>
+<div class="orch-sec"><div class="row" id="orch-scope"><label><input type="radio" name="orch-scope-mode" value="all" checked onchange="scopeRefresh()"> all</label>
 <label><input type="radio" name="orch-scope-mode" value="zones" onchange="scopeRefresh()"> zones</label>
 <label><input type="radio" name="orch-scope-mode" value="lights" onchange="scopeRefresh()"> lights</label></div>
 <div class="row" id="orch-scope-zones"></div>
 <div class="row" id="orch-scope-lights"></div>
-<div class="row" id="orch-save" style="display:none"><input type="text" id="orch-preset-id" placeholder="preset id">
-<button onclick="orchSave()">Save as preset</button></div>
+<div class="row"><button id="orch-restore" onclick="orchRestore()">Restore defaults for selection</button></div>
+<p class="hint">Restores the assigned default set for the scope selection above (all, or the checked zones/lights), filtered by the affect dropdown. Plugs are never touched.</p></div>
+<div class="orch-sec" id="orch-save" style="display:none"><div class="row"><input type="text" id="orch-preset-name" list="orch-preset-list" placeholder="preset name — pick to overwrite, or type new">
+<datalist id="orch-preset-list"></datalist>
+<button onclick="orchSave()">Save as preset</button>
+<span class="hint">Saved presets are general presets — apply them from the Presets panel.</span></div></div>
 <div id="orch-out"></div></div>
+<div class="card" data-panel="presets"><h2>Presets</h2>
+<p class="hint">Saved looks for this studio — select one to apply it to the room. New presets come from the Orchestrator card or the Snapshot hardware button.</p>
+<div class="row"><label class="field">preset <select id="preset-pick"></select></label><button class="primary" onclick="presetApply()">Apply</button><button onclick="presetRefresh()">Refresh</button></div>
+<div id="preset-out"></div></div>
 </div>
 </div>
 <script>
@@ -184,6 +199,7 @@ function recordOrchDirectives(directives) {
     if (cmd.theme !== undefined) mem.theme = cmd.theme;
     if (cmd.text !== undefined) mem.text = cmd.text;
     if (cmd.animation !== undefined) mem.animation = cmd.animation;
+    if (cmd.text_style !== undefined) mem.text_style = cmd.text_style;
     if (Object.keys(mem).length) sessWrite(id, mem);
   }
 }
@@ -288,6 +304,38 @@ async function obsStream(action) {
   try { const r = await jpost("/api/studios/" + studio() + "/obs/stream", JSON.stringify({action, confirmed: true}));
     out("obs-out", r, r.ok, r.ok ? ("Stream " + (action === "start" ? "started" : "stopped")) : ("Stream " + action + " failed: " + (r.error || "?"))); loadStatus(); }
   catch (e) { out("obs-out", {error: String(e)}, false); }
+}
+function obsShotMode() {
+  const preview = document.getElementById("obs-shot-preview").checked;
+  document.getElementById("obs-shot-btn").textContent = preview ? "Preview screenshot" : "Save screenshot to OBS folder";
+}
+async function obsScreenshot() {
+  if (document.getElementById("obs-shot-preview").checked) {
+    out("obs-out", {status: "capturing preview…"}, true);
+    try {
+      const r = await jpost("/api/studios/" + studio() + "/obs/screenshot", JSON.stringify({preview: true, image_width: 640}));
+      const img = r.state && r.state.imageData;
+      const detail = {ok: r.ok, source: r.source, bytes: img ? img.length : 0, error: r.error || null};
+      if (r.ok && img) {
+        const el = document.getElementById("obs-shot");
+        el.src = img;
+        el.style.display = "";
+        out("obs-out", detail, true, "Preview captured from " + (r.source || "program"));
+      } else {
+        out("obs-out", detail, false, "Preview failed: " + (r.error || "?"));
+      }
+    } catch (e) { out("obs-out", {error: String(e)}, false); }
+    return;
+  }
+  out("obs-out", {status: "saving screenshot to OBS folder…"}, true);
+  try {
+    const r = await jpost("/api/studios/" + studio() + "/obs/screenshot", JSON.stringify({}));
+    if (r.ok) {
+      out("obs-out", r, true, "Screenshot saved: " + (r.path || "?") + " (" + (r.source || "program") + ")");
+    } else {
+      out("obs-out", r, false, "Screenshot failed: " + (r.error || "?"));
+    }
+  } catch (e) { out("obs-out", {error: String(e)}, false); }
 }
 let PCOBS_WATCH = null;
 async function pcobsStart(target) {
@@ -476,8 +524,9 @@ async function orchMic() {
   if (btn) btn.disabled = true;
   rec.onresult = (e) => {
     heard = true;
-    document.getElementById("orch-prompt").value = e.results[0][0].transcript;
-    if (document.getElementById("orch-mic-auto").checked) { orchDirect(); return; }
+    const said = e.results[0][0].transcript;
+    document.getElementById("orch-prompt").value = said;
+    if (document.getElementById("orch-mic-auto").checked) { orchDirect(said); return; }
     out("orch-out", {status: "heard — hit Direct to run it"}, true);
   };
   rec.onerror = (e) => { out("orch-out", {error: orchMicError(e.error)}, false); };
@@ -493,11 +542,16 @@ function orchMicStop() {
   try { ORCH_REC.abort(); } catch (e) { /* already ended; onend still reports */ }
   ORCH_REC = null;
 }
-async function orchDirect() {
-  const body = JSON.stringify({prompt: document.getElementById("orch-prompt").value,
+async function orchDirect(heard) {
+  const fromMic = heard !== undefined;
+  const prompt = fromMic ? heard : document.getElementById("orch-prompt").value;
+  const body = JSON.stringify({prompt: prompt,
     targets: document.getElementById("orch-targets").value,
     provider: document.getElementById("orch-provider").value,
-    scope_mode: scopeMode(), scope_zones: scopeChecked("scope-zone"), scope_lights: scopeChecked("scope-light")});
+    scope_mode: scopeMode(), scope_zones: scopeChecked("scope-zone"), scope_lights: scopeChecked("scope-light"),
+    allow_scenes: document.getElementById("orch-allow-scenes").checked,
+    ignore_caps: document.getElementById("orch-full-power").checked,
+    allow_audio: document.getElementById("orch-allow-audio").checked});
   out("orch-out", {status: "directing…"}, true);
   try {
     const r = await jpost("/api/studios/" + studio() + "/orchestrator/direct", body);
@@ -505,22 +559,69 @@ async function orchDirect() {
     recordOrchDirectives(r.directives);
     document.getElementById("orch-save").style.display = ORCH_CANDIDATE ? "" : "none";
     const subs = (r.apply && r.apply.subsystems) || {};
-    const detail = {directives: r.directives, critique: r.critique, scope: r.scope, apply: subs};
-    let line = "Look directed: " + (subsLead(subs) || "nothing applied");
+    const detail = {request: prompt, directives: r.directives, critique: r.critique, scope: r.scope, apply: subs};
+    let line = 'Look directed for "' + String(prompt || "").slice(0, 80) + '": ' + (subsLead(subs) || "nothing applied");
     if (r.critique && r.critique.notes) line += " · critique: " + r.critique.notes;
     out("orch-out", detail, true, line);
+    if (fromMic && document.getElementById("orch-prompt").value === prompt) document.getElementById("orch-prompt").value = "";
     loadActions();
-  } catch (e) { out("orch-out", {error: String(e)}, false); }
+  } catch (e) {
+    if (fromMic && document.getElementById("orch-prompt").value === prompt) document.getElementById("orch-prompt").value = "";
+    out("orch-out", {request: prompt, error: String(e)}, false);
+  }
+}
+let ORCH_PRESETS = [];
+function presetSlug(text) {
+  let s = String(text || "").trim().toLowerCase()
+    .replace(/[\s_]+/g, "-").replace(/[^a-z0-9-]/g, "")
+    .replace(/-+/g, "-").replace(/^-+|-+$/g, "");
+  if (!/^[a-z0-9]/.test(s)) s = "preset-" + s;
+  return (s || "preset").slice(0, 64);
+}
+function presetFreeId(base) {
+  const taken = new Set(ORCH_PRESETS.map((p) => p.id));
+  let id = base, n = 2;
+  while (taken.has(id)) id = (base + "-" + (n++)).slice(0, 64);
+  return id;
+}
+async function presetRefresh() {
+  try {
+    const r = await jget("/api/studios/" + studio() + "/presets");
+    ORCH_PRESETS = r.presets || [];
+    document.getElementById("preset-pick").innerHTML = ORCH_PRESETS.map((p) =>
+      '<option value="' + p.id + '">' + esc(p.label || p.id) + " (" + p.id + ")</option>").join("") ||
+      '<option value="">no presets</option>';
+    document.getElementById("orch-preset-list").innerHTML = ORCH_PRESETS.map((p) =>
+      '<option value="' + esc(p.label || p.id).replace(/"/g, "&quot;") + '">').join("");
+  } catch (e) { /* preset lists stay as they were */ }
+}
+async function presetApply() {
+  const id = document.getElementById("preset-pick").value;
+  if (!id) { out("preset-out", {error: "pick a preset first"}, false); return; }
+  out("preset-out", {status: "applying " + id + "…"}, true);
+  try {
+    const r = await jpost("/api/studios/" + studio() + "/presets/" + id + "/apply", "{}");
+    const subs = r.subsystems || {};
+    out("preset-out", r, r.ok !== false, "Preset " + id + ": " + (subsLead(subs) || "applied"));
+    loadActions();
+  } catch (e) { out("preset-out", {error: String(e)}, false); }
 }
 async function orchSave() {
-  const id = document.getElementById("orch-preset-id").value.trim();
+  const name = document.getElementById("orch-preset-name").value.trim();
   if (!ORCH_CANDIDATE) { out("orch-out", {error: "direct a look first"}, false); return; }
-  if (!id) { out("orch-out", {error: "preset id required"}, false); return; }
+  if (!name) { out("orch-out", {error: "preset name required"}, false); return; }
+  const lower = name.toLowerCase();
+  const hit = ORCH_PRESETS.find((p) => p.label === name)
+    || ORCH_PRESETS.find((p) => (p.label || "").toLowerCase() === lower)
+    || ORCH_PRESETS.find((p) => p.id === name);
+  const id = hit ? hit.id : presetFreeId(presetSlug(name));
+  const label = hit ? hit.label : name;
   try {
     const r = await jpost("/api/studios/" + studio() + "/orchestrator/save-preset", JSON.stringify({
-      preset_id: id, label: ORCH_CANDIDATE.label,
+      preset_id: id, label: label, overwrite: Boolean(hit),
       lights: ORCH_CANDIDATE.lights || {}, screen: ORCH_CANDIDATE.screen || {}}));
-    out("orch-out", {status: "saved preset " + r.preset + (r.overwrote ? " (overwrote)" : "")}, true);
+    out("orch-out", {status: "saved preset " + label + " (" + id + ")" + (r.overwrote ? " — updated" : " — new")}, true);
+    presetRefresh();
   } catch (e) { out("orch-out", {error: String(e)}, false); }
 }
 async function orchRestore() {
@@ -546,9 +647,9 @@ async function orchRestore() {
     const s = await jget("/api/studios");
     const sel = document.getElementById("studio");
     sel.innerHTML = s.map(x => "<option value=\"" + x.id + "\">" + esc(x.label) + "</option>").join("");
-    sel.onchange = () => { STUDIO = sel.value; loadModalities(); loadActions(); loadScope(); loadZones(); loadStatus(); };
+    sel.onchange = () => { STUDIO = sel.value; loadModalities(); loadActions(); loadScope(); loadZones(); loadStatus(); presetRefresh(); };
     STUDIO = (s.find(x => x.id === "home-studio") || s[0] || {}).id || null;
-    if (STUDIO) { sel.value = STUDIO; loadModalities(); loadActions(); loadScope(); loadZones(); loadStatus(); }
+    if (STUDIO) { sel.value = STUDIO; loadModalities(); loadActions(); loadScope(); loadZones(); loadStatus(); presetRefresh(); }
     fetch("/api/testbench/kasa/prime", {method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"}).catch(() => {});
     applyPanelOrder();
     if (!(window.SpeechRecognition || window.webkitSpeechRecognition)) {

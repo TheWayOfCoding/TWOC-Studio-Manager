@@ -54,6 +54,20 @@ class FakeObsClient:
             return {}
         if request == "GetStreamStatus":
             return {"outputActive": self.streaming}
+        if request == "SaveSourceScreenshot":
+            name = data["sourceName"]
+            if name not in self.scenes:
+                raise KeyError(f"no source {name}")
+            if not data.get("imageFilePath"):
+                raise KeyError("no file path")
+            return {}
+        if request == "GetSourceScreenshot":
+            name = data["sourceName"]
+            if name not in self.scenes:
+                raise KeyError(f"no source {name}")
+            return {"imageData": "data:image/png;base64,FAKE-" + name}
+        if request == "GetRecordDirectory":
+            return {"recordDirectory": "C:/Vids"}
         raise KeyError(f"unexpected {request}")
 
     def close(self):
@@ -101,6 +115,71 @@ def test_list_and_set_collection(module):
     assert module.list_collections().state["currentSceneCollectionName"] == "ScottyPhoton"
     with pytest.raises(ObsModuleError, match="collection name"):
         module.set_collection("")
+
+
+@pytest.mark.unit
+def test_screenshot_saves_to_obs_disk(module):
+    shot = module.screenshot_source("Main", file_path="C:/Shots/shot.png")
+    assert shot.ok is True
+    client = module.drivers["ws"]._client
+    assert ("SaveSourceScreenshot", {
+        "sourceName": "Main", "imageFormat": "png", "imageFilePath": "C:/Shots/shot.png",
+    }) in client.calls
+
+
+@pytest.mark.unit
+def test_screenshot_forwards_sizing_and_format():
+    client = FakeObsClient()
+    driver = ObsWsDriver("obs", "obs-pc", client=client)
+    module = ObsShowModule("obs", {"ws": driver})
+    shot = module.screenshot_source("BRB", image_format="jpg", file_path="C:/Shots/b.png",
+                                    width=640, height=360, quality=80)
+    assert shot.ok is True
+    assert ("SaveSourceScreenshot", {
+        "sourceName": "BRB", "imageFormat": "jpg", "imageFilePath": "C:/Shots/b.png",
+        "imageWidth": 640, "imageHeight": 360, "imageCompressionQuality": 80,
+    }) in client.calls
+
+
+@pytest.mark.unit
+def test_screenshot_rejects_empty_name(module):
+    with pytest.raises(ObsModuleError, match="source name"):
+        module.screenshot_source("", file_path="C:/Shots/shot.png")
+
+
+@pytest.mark.unit
+def test_screenshot_rejects_empty_path(module):
+    with pytest.raises(ObsModuleError, match="file path"):
+        module.screenshot_source("Main")
+
+
+@pytest.mark.unit
+def test_screenshot_unknown_source_reports(module):
+    shot = module.screenshot_source("Nope", file_path="C:/Shots/shot.png")
+    assert shot.ok is False
+    assert "no source" in shot.error
+
+
+@pytest.mark.unit
+def test_screenshot_data_returns_image_data(module):
+    shot = module.screenshot_data_source("Main")
+    assert shot.ok is True
+    assert shot.state == {"imageData": "data:image/png;base64,FAKE-Main"}
+    client = module.drivers["ws"]._client
+    assert ("GetSourceScreenshot", {"sourceName": "Main", "imageFormat": "png"}) in client.calls
+
+
+@pytest.mark.unit
+def test_screenshot_data_rejects_empty_name(module):
+    with pytest.raises(ObsModuleError, match="source name"):
+        module.screenshot_data_source("")
+
+
+@pytest.mark.unit
+def test_record_directory_reports_obs_folder(module):
+    folder = module.record_directory()
+    assert folder.ok is True
+    assert folder.state == {"recordDirectory": "C:/Vids"}
 
 
 @pytest.mark.unit

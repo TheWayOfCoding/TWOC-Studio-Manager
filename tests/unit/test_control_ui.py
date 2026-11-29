@@ -106,6 +106,17 @@ def test_control_screen_theme_select_ttl_and_clear_present():
         '<option value="fishtank"',
         "screenClear()",
         "text_ttl_s",
+        '<select id="c-font">',
+        '<option value="serif"',
+        '<select id="c-size">',
+        '<option value="xxl"',
+        '<option value="xxxl"',
+        'id="c-bold"',
+        'id="c-italic"',
+        'id="c-color"',
+        'id="c-ol-color"',
+        'id="c-ol-w"',
+        "screenStyle()",
     ):
         assert marker in html
     assert 'type="text" id="c-theme"' not in html
@@ -223,3 +234,33 @@ def test_control_strip_and_screen_present():
         "/api/testbench/screen/audio",
     ):
         assert marker in html
+
+
+@pytest.mark.unit
+def test_control_clear_stops_bed_and_syncs_playing():
+    """Clear resets the whole glass (visuals + bed stop); cards adopt live state."""
+    html = _control_html()
+    clear_fn = _function_slice(html, "async function screenClear(", "let screenPlaying")
+    for marker in ("/api/testbench/screen/audio", 'action: "stop"', "screenPlaying = false"):
+        assert marker in clear_fn
+    for marker in (
+        "screenSyncPlaying(d.id)",
+        "async function screenSyncPlaying(",
+        "/api/testbench/screen/state",
+        'audio === "play"',
+    ):
+        assert marker in html
+
+
+@pytest.mark.unit
+def test_control_ninja_exit_scene_present():
+    """Ninja cards get an Exit scene button (stopping a strobe is safety, not scenes)."""
+    html = _control_html()
+    for marker in (
+        "lightExitScene()",
+        "exit_scene",
+        "Exit scene",
+    ):
+        assert marker in html
+    reset_fn = _function_slice(html, "async function resetOne(", "async function refreshKeepSelection(")
+    assert "exit_scene" in reset_fn

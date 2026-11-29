@@ -31,6 +31,7 @@ PANELS = [
     ("power", "Power"),
     ("hub", "Hub Manager"),
     ("orchestrator", "Orchestrator"),
+    ("presets", "Presets"),
 ]
 
 

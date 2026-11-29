@@ -41,6 +41,9 @@ HUE_STEP = 5
 MIN_SATURATION = 0
 MAX_SATURATION = 100
 MAX_SCENE = 18  # 1300D/1500D manual scene list
+# Verified scene names (lowercase): the full 1-18 name map is still an open
+# capture task (see docs/gvm-ble.md); only Candle is placed so far.
+GVM_SCENE_NAMES = {"candle": 3}
 
 PAGE_NAMES = {"cct": 0x01, "hsi": 0x02, "scene": 0x03}
 

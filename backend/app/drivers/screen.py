@@ -12,7 +12,7 @@ from .base import Driver, DriverResult
 
 SCREEN_STATE = {}
 
-DEFAULT_VOLUME = 10  # bed level when play omits volume
+DEFAULT_VOLUME = 100  # bed level when play omits volume (pages seed from the assigned default set; this covers headless callers)
 MAX_TEXT_TTL_S = 3600  # timed text auto-clears after at most an hour
 # One-shot synthesized sound effects (live-stream / gaming vocabulary),
 # played by the kiosk page on top of whatever bed is running.
@@ -27,6 +27,11 @@ THEMES = (
 )  # curated kiosk backdrops (screen.html THEME_BG renders these; other
 # strings fall back to the default look, so themes stay free text)
 
+TRACKS = (
+    "piano", "eurobeat", "dance", "synthwave", "ocean", "space", "lofi", "chiptune",
+)  # kiosk audio beds (screen.html startBed renders these; unknown or legacy
+# names fall back to piano, so tracks stay free text)
+
 ANIMATIONS = (
     "fireplace", "fishtank",  # originals
     "underwater",  # deep reef, many unique fish
@@ -35,6 +40,65 @@ ANIMATIONS = (
     "puzzle", "bistro", "tailor", "unbox", "aperture", "circuit",  # puzzle, food, sewing/cosplay, unboxing, camera, tech news
     "photons",  # Scotty Photon signature: particle/wave stream
 )  # looping kiosk scenes (own layer)
+
+FONTS = (
+    "system", "serif", "mono", "condensed", "rounded", "display", "hand",
+)  # curated kiosk caption faces (screen.html FONT_STACKS renders these;
+# unknown names are rejected, so a caption never silently changes face)
+
+SIZES = ("xs", "small", "medium", "large", "xl", "xxl", "xxxl")  # caption size presets
+# (screen.html SIZE_VW renders these; medium keeps today's 4vw look)
+
+MAX_OUTLINE_PX = 12  # caption outline width ceiling (0 = off)
+
+TEXT_STYLE_KEYS = ("font", "size", "bold", "italic", "color", "outline")
+
+
+def check_text_style(style):
+    """Validate a text_style patch. Returns (clean, None) or (None, error).
+
+    Shared by the driver push path and the default-set save gate, so both
+    agree on what a caption pen may hold. An outline of null means off.
+    """
+    if not isinstance(style, dict):
+        return None, f"text_style must be an object or null: {style!r}"
+    for key in style:
+        if key not in TEXT_STYLE_KEYS:
+            return None, f"unknown text_style key {key!r} (want one of {list(TEXT_STYLE_KEYS)})"
+    clean = {}
+    if "font" in style:
+        if style["font"] not in FONTS:
+            return None, f"font must be one of {list(FONTS)}: {style['font']!r}"
+        clean["font"] = style["font"]
+    if "size" in style:
+        if style["size"] not in SIZES:
+            return None, f"size must be one of {list(SIZES)}: {style['size']!r}"
+        clean["size"] = style["size"]
+    for key in ("bold", "italic"):
+        if key in style:
+            if not isinstance(style[key], bool):
+                return None, f"{key} must be true|false: {style[key]!r}"
+            clean[key] = style[key]
+    if "color" in style:
+        if not isinstance(style["color"], str) or not style["color"]:
+            return None, f"color must be a css color string: {style['color']!r}"
+        clean["color"] = style["color"]
+    if "outline" in style:
+        outline = style["outline"]
+        if outline is None:
+            clean["outline"] = None  # explicit off inside a patch
+        elif (
+            not isinstance(outline, dict)
+            or not isinstance(outline.get("color"), str)
+            or not outline["color"]
+            or isinstance(outline.get("width"), bool)
+            or not isinstance(outline.get("width"), int)
+            or not 0 <= outline["width"] <= MAX_OUTLINE_PX
+        ):
+            return None, f'outline needs {{"color": css, "width": 0..{MAX_OUTLINE_PX}}} or null'
+        else:
+            clean["outline"] = {"color": outline["color"], "width": outline["width"]}
+    return clean, None
 
 
 def screen_state(screen_id):
@@ -52,19 +116,23 @@ def screen_state(screen_id):
         state.pop("text_expires_at", None)
         # A theme/animation pushed in the same breath as timed text is
         # part of that card: it leaves with the text instead of running
-        # on alone. Looks pushed on their own never get the marker.
+        # on alone. Looks pushed on their own never get the marker. A
+        # text_style pushed with the card leaves the same way; the sticky
+        # pen underneath (pushed on its own) survives.
         if state.pop("theme_timed", False):
             state.pop("theme", None)
             state.pop("animation", None)
+        if state.pop("style_timed", False):
+            state.pop("text_style", None)
     return dict(state)
 
 
 class ScreenDriver(Driver):
-    """One backdrop screen. Commands: {theme?, text?, wash?} or {audio, track?, volume?}.
+    """One backdrop screen. Commands: {theme?, text?, wash?, animation?, text_style?} or {audio, track?, volume?}.
 
     Wash is {"color": css, "opacity": 0..1} (tints the kiosk behind the
     caption) or null to clear it back off. Volume is 0..100 (play defaults
-    to 10, replays the last level when omitted). No loudness cap: the bed
+    to 100, replays the last level when omitted). No loudness cap: the bed
     synth runs quiet even at 100%.
     """
 
@@ -155,9 +223,35 @@ class ScreenDriver(Driver):
                         state["theme_timed"] = True
                     else:
                         state.pop("theme_timed", None)
+                    if "text_style" in command:
+                        state["style_timed"] = True
+                    else:
+                        state.pop("style_timed", None)
                 else:
                     state.pop("text_expires_at", None)
                     state.pop("theme_timed", None)
+                    state.pop("style_timed", None)
+            if "text_style" in command:
+                patch = command["text_style"]
+                if patch is None:
+                    state.pop("text_style", None)  # null style = clear the pen
+                else:
+                    clean, error = check_text_style(patch)
+                    if error:
+                        return DriverResult(ok=False, error=error)
+                    merged = dict(state.get("text_style") or {})
+                    for key, value in clean.items():
+                        if key == "outline" and value is None:
+                            merged.pop("outline", None)
+                        else:
+                            merged[key] = value
+                    if merged:
+                        state["text_style"] = merged
+                    else:
+                        state.pop("text_style", None)
+                if not ttl:
+                    # A standalone style push is not part of any timed card.
+                    state.pop("style_timed", None)
             if "wash" in command:
                 wash = command["wash"]
                 if wash is None:
@@ -178,8 +272,11 @@ class ScreenDriver(Driver):
                 and "text" not in command
                 and "wash" not in command
                 and "animation" not in command
+                and "text_style" not in command
             ):
-                return DriverResult(ok=False, error="push needs theme, text, wash, and/or animation")
+                return DriverResult(
+                    ok=False, error="push needs theme, text, wash, animation, and/or text_style"
+                )
         SCREEN_STATE[self.screen] = state
         return DriverResult(ok=True, state={"screen": self.screen, **state})
 

@@ -809,6 +809,7 @@ NINJA_PROFILES = {
     "ninja-bicolor": {
         "spec": {"intensityRange": [0, 100], "cctRange": [2500, 8500]},
         "capabilities": {"intensity": True, "cct": True, "rgb": False, "ble": True},
+        "effects": [{"name": "steady", "photoRisk": "none"}, {"name": "TV", "photoRisk": "intense"}],
     },
     "ninja-fixed": {
         "spec": {"intensityRange": [0, 100], "fixedTemp": True, "colorTempK": 5600},
@@ -1141,3 +1142,110 @@ def test_ir_bad_values_rejected_before_moving(ir_modes):
     with pytest.raises(ModesError, match="saturation"):
         ir_modes.apply_mode("bad", sleep=lambda s: None)
     assert ir_modes.test_usb.sent == []
+
+
+@pytest.mark.unit
+def test_scene_values_validated_when_allowed(modes):
+    """Allowed scenes still face value checks: GVM ints 1-18 (+candle), Ninja 0-15|name."""
+    modes.registry._devices["demo-rgb"]["driver"] = "gvm"
+    with pytest.raises(ModesError, match="scene"):
+        modes.plan_custom("x", {"lights": {"demo-rgb": {"scene": 99}}}, allow_scenes=True)
+    with pytest.raises(ModesError, match="scene"):
+        modes.plan_custom("x", {"lights": {"demo-rgb": {"scene": "strobe"}}}, allow_scenes=True)
+    plan = modes.plan_custom("x", {"lights": {"demo-rgb": {"scene": "candle"}}}, allow_scenes=True)
+    assert ("scene", 3) in plan["lights"]["devices"][0]["commands"]
+    modes.registry._devices["ninja-x"] = {
+        "id": "ninja-x",
+        "name": "Ninja X",
+        "type": "light",
+        "zone": "bench",
+        "profile": "viltrox-ninja-10",
+        "controllable": True,
+        "driver": "ninja",
+        "driverAddress": {"channel": 3, "group": "A"},
+    }
+    with pytest.raises(ModesError, match="scene"):
+        modes.plan_custom("x", {"lights": {"ninja-x": {"scene": "bogus"}}}, allow_scenes=True)
+    with pytest.raises(ModesError, match="scene"):
+        modes.plan_custom("x", {"lights": {"ninja-x": {"scene": 42}}}, allow_scenes=True)
+    named = modes.plan_custom("x", {"lights": {"ninja-x": {"scene": "candlelight"}}}, allow_scenes=True)
+    assert named["lights"]["skipped"] or named["lights"]["devices"]
+
+
+@pytest.mark.unit
+def test_scene_values_coerce_model_strings(modes):
+    """LLMs emit scenes as strings: numbers, 'scene N', and names all normalize."""
+    modes.registry._devices["demo-rgb"]["driver"] = "gvm"
+    plan = modes.plan_custom("x", {"lights": {"demo-rgb": {"scene": "1"}}}, allow_scenes=True)
+    assert ("scene", 1) in plan["lights"]["devices"][0]["commands"]
+    plan = modes.plan_custom("x", {"lights": {"demo-rgb": {"scene": "scene 3"}}}, allow_scenes=True)
+    assert ("scene", 3) in plan["lights"]["devices"][0]["commands"]
+    plan = modes.plan_custom("x", {"lights": {"demo-rgb": {"scene": 3.0}}}, allow_scenes=True)
+    assert ("scene", 3) in plan["lights"]["devices"][0]["commands"]
+    modes.registry._devices["ninja-x"] = {
+        "id": "ninja-x",
+        "name": "Ninja X",
+        "type": "light",
+        "zone": "bench",
+        "profile": "viltrox-ninja-10",
+        "controllable": True,
+        "driver": "ninja",
+        "driverAddress": {"channel": 3, "group": "A"},
+    }
+    named = modes.plan_custom("x", {"lights": {"ninja-x": {"scene": "6"}}}, allow_scenes=True)
+    assert any(item["target"] == "ninja-x" for item in named["lights"]["skipped"])
+
+
+@pytest.mark.unit
+def test_preset_with_scenes_saves_shape_and_applies(modes):
+    """Scene presets are explicit-click artifacts: save gate and apply both allow them."""
+    from app.modules.modes import lights_have_scenes
+
+    assert lights_have_scenes({"demo-key": {"scene": 3}}) is True
+    assert lights_have_scenes({"demo-key": {"intensity": 10}}) is False
+    modes.registry._presets["candle-preset"] = {
+        "id": "candle-preset",
+        "label": "Candle",
+        "lights": {"demo-key": {"scene": 3}},
+        "screen": {},
+    }
+    result = modes.apply_preset("candle-preset", sleep=lambda s: None)
+    assert result["subsystems"]["lights"]["status"] == "ready"
+
+
+@pytest.mark.unit
+def test_ninja_steady_look_exits_scene(ninja_modes):
+    """Automation looks are complete states: a steady look clears any scene."""
+    plan = ninja_modes.plan_custom("x", {"lights": {"ninja-key": {"intensity": 5}}})
+    assert ("scene", None) in plan["lights"]["devices"][0]["commands"]
+    scene_plan = ninja_modes.plan_custom(
+        "y", {"lights": {"ninja-key": {"scene": 9}}}, allow_scenes=True
+    )
+    assert ("scene", None) not in scene_plan["lights"]["devices"][0]["commands"]
+
+
+@pytest.mark.unit
+def test_dual_transport_routes_scenes(ninja_modes):
+    """A dual fixture takes scenes on BLE and honestly skips them on DMX."""
+    device = ninja_modes.registry._devices["ninja-key"]
+    device["driver"] = "dmx"
+    device["driverAddress"] = {"channel": 3, "group": "A", "dmx": {"dimmer": 1, "cct": 2}}
+    device["transport"] = "ble"
+    ble = ninja_modes.plan_custom(
+        "x", {"lights": {"ninja-key": {"scene": "candlelight"}}}, allow_scenes=True
+    )
+    assert ("scene", "candlelight") in ble["lights"]["devices"][0]["commands"]
+    device["transport"] = "dmx"
+    dmx = ninja_modes.plan_custom(
+        "y", {"lights": {"ninja-key": {"scene": "candlelight"}}}, allow_scenes=True
+    )
+    assert any("does not support scene" in item["reason"] for item in dmx["lights"]["skipped"])
+
+
+@pytest.mark.unit
+def test_ninja_without_fx_skips_scene(ninja_modes):
+    """A scene select for a model without FX effects skips honestly (no strobe)."""
+    plan = ninja_modes.plan_custom(
+        "x", {"lights": {"ninja-fixed": {"scene": 9}}}, allow_scenes=True
+    )
+    assert any("does not play scenes" in item["reason"] for item in plan["lights"]["skipped"])

@@ -14,7 +14,7 @@ import urllib.error
 import urllib.request
 
 from .base import Provider
-from .director import PROMPT_TEMPLATE
+from .director import PROMPT_TEMPLATE, prompt_rules
 
 TIMEOUT_S = 120
 
@@ -111,6 +111,7 @@ class OpenAICompatProvider(Provider):
                         "targets": targets,
                         "manifest": json.dumps(manifest),
                         "prompt": prompt or "",
+                        **prompt_rules(manifest),
                     },
                 }
             ],

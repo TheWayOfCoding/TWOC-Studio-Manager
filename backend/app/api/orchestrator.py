@@ -25,7 +25,7 @@ from ..config.loader import (
 )
 from ..core.logging import get_logger
 from ..core.safety import SafetyViolation
-from ..modules.modes import ModesError, ModesModule
+from ..modules.modes import ModesError, ModesModule, lights_have_scenes
 from ..registry import Registry, RegistryError
 from .modes import _address_labels, _scrub, build_modes_module, record_action
 
@@ -42,6 +42,9 @@ class DirectBody(BaseModel):
     scope_mode: str = "all"
     scope_zones: list = []
     scope_lights: list = []
+    allow_scenes: bool = False
+    ignore_caps: bool = False
+    allow_audio: bool = False
 
 
 class SavePresetBody(BaseModel):
@@ -82,7 +85,12 @@ def save_preset(config_root, registry, preset_id, preset, overwrite=False):
         gate_content["fade_s"] = preset["fade_s"]
     try:
         # Strict gate (no orchestrator clamp): user-authored presets must be exactly valid.
-        ModesModule("modes", registry).plan_custom(preset_id, gate_content, orch_caps=False)
+        # A save click is explicit, so scene-bearing presets pass the scene gate here
+        # (and again at apply time); everything else keeps the strict rules.
+        ModesModule("modes", registry).plan_custom(
+            preset_id, gate_content, orch_caps=False,
+            allow_scenes=lights_have_scenes(gate_content.get("lights") or {}),
+        )
     except (ModesError, SafetyViolation, RegistryError) as exc:
         raise PresetSaveError(f"preset content rejected: {exc}") from exc
     try:
@@ -231,7 +239,11 @@ def orchestrator_direct(studio_id: str, body: DirectBody, request: Request):
     allowed, scope = _resolve_scope(registry, body)
     started = time.monotonic()
     try:
-        outcome = orchestrate(provider, module, body.prompt, body.targets, allowed=allowed)
+        outcome = orchestrate(
+            provider, module, body.prompt, body.targets, allowed=allowed,
+            allow_scenes=body.allow_scenes, ignore_caps=body.ignore_caps,
+            allow_audio=body.allow_audio,
+        )
     except (MetaProviderError, OpenAICompatError) as exc:
         log.warning(
             "orchestrator provider failed",
@@ -259,6 +271,7 @@ def orchestrator_direct(studio_id: str, body: DirectBody, request: Request):
                 "studio": studio_id,
                 "provider": outcome.get("provider"),
                 "targets": body.targets,
+                "permissions": outcome.get("permissions"),
                 "scope": scope.get("mode"),
                 "prompt_chars": len(body.prompt or ""),
                 "prompt": (body.prompt or "")[:200],

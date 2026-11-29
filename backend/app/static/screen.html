@@ -7,7 +7,7 @@
 <style>
 body { font-family: system-ui, sans-serif; margin: 0; min-height: 100vh; display: flex;
   align-items: center; justify-content: center; background: #111; color: #eee; text-align: center; cursor: none; }
-#text { font-size: 4vw; max-width: 80vw; }
+#text { font-size: 4vw; max-width: 80vw; position: relative; z-index: 2; }
 #theme { position: fixed; top: 0.5em; right: 1em; font-size: 0.9em; opacity: 0.6; }
 #audio { position: fixed; bottom: 0.5em; right: 1em; font-size: 0.9em; opacity: 0.6; }
 #exit { position: fixed; bottom: 0.5em; left: 1em; font-size: 0.9em; opacity: 0.6; }
@@ -31,8 +31,8 @@ const id = decodeURIComponent(location.pathname.split("/").pop());
 // bench/control pages can start sound on its own; ensureAudio() runs on
 // every play tick and the first click anywhere stays as the fallback arm.
 // Track names shift the base pitch deterministically.
-// Volume is 0..100 from the hub state (default 10), uncapped.
-let actx = null, bed = null, seenBoot = null;
+// Volume is 0..100 from the hub state (default 100), uncapped.
+let actx = null, bed = null, seenBoot = null, playingTrack = null;
 function ensureAudio() {
   try {
     if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
@@ -622,13 +622,41 @@ const THEME_BG = {
   "slate": "#20262e",
   "rose": "#2b131a",
 };
+// Caption pen: curated faces (offline system stacks only — the kiosk
+// must render with no network) and size presets (viewport widths).
+const FONT_STACKS = {
+  "system": "system-ui, sans-serif",
+  "serif": "Georgia, 'Times New Roman', serif",
+  "mono": "Consolas, 'Courier New', monospace",
+  "condensed": "'Arial Narrow', 'Liberation Sans Narrow', sans-serif",
+  "rounded": "'Arial Rounded MT Bold', 'Trebuchet MS', Verdana, sans-serif",
+  "display": "Impact, 'Arial Black', sans-serif",
+  "hand": "'Segoe Print', 'Comic Sans MS', cursive",
+};
+const SIZE_VW = {"xs": 2, "small": 3, "medium": 4, "large": 6, "xl": 8, "xxl": 12, "xxxl": 16};
+function applyTextStyle(el, style) {
+  const st = style || {};
+  el.style.fontFamily = FONT_STACKS[st.font] || FONT_STACKS["system"];
+  el.style.fontSize = (SIZE_VW[st.size] || SIZE_VW["medium"]) + "vw";
+  el.style.fontWeight = st.bold ? "700" : "400";
+  el.style.fontStyle = st.italic ? "italic" : "normal";
+  el.style.color = st.color || "#eee";
+  const ol = st.outline;
+  if (ol && ol.color && ol.width > 0) {
+    el.style.webkitTextStroke = ol.width + "px " + ol.color;
+    el.style.paintOrder = "stroke fill";
+  } else {
+    el.style.webkitTextStroke = "";
+    el.style.paintOrder = "";
+  }
+}
 function trackShift(track) {
   let h = 0;
   for (const ch of (track || "bed")) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return 1 + (h % 7) * 0.06;
 }
 function bedLevel(volume) {
-  return 0.055 * ((volume == null ? 10 : volume) / 20);
+  return 0.055 * ((volume == null ? 100 : volume) / 20);
 }
 function bedPlaying() { return bed !== null; }
 function midiHz(midi) { return 440 * Math.pow(2, (midi - 69) / 12); }
@@ -892,10 +920,10 @@ function startBed(track, volume) {
 }
 // Audio FX: one-shot synth voices, independent of the bed. The hub
 // stamps {name, seq, volume} into the state feed; a new seq plays once.
-let fxSeen = 0;
+let fxSeen = 0, fxPrimed = false;
 function fxGain(volume) {
   const g = actx.createGain();
-  g.gain.value = 0.16 * ((volume == null ? 30 : volume) / 30);
+  g.gain.value = 0.16 * ((volume == null ? 100 : volume) / 30);
   g.connect(actx.destination);
   return g;
 }
@@ -969,12 +997,20 @@ async function tick() {
     else if (s.hub && s.hub !== seenBoot) { location.reload(); return; }
     document.title = "Backdrop — " + id;
     document.getElementById("theme").textContent = s.theme ? "theme: " + s.theme : "";
-    document.getElementById("text").textContent = s.text || "";
-    const vol = s.volume == null ? 10 : s.volume;
+    const caption = document.getElementById("text");
+    caption.textContent = s.text || "";
+    applyTextStyle(caption, s.text_style);
+    const vol = s.volume == null ? 100 : s.volume;
     const armed = actx && actx.state === "running";
     document.getElementById("audio").textContent =
       s.audio === "play" ? "♪ " + (s.track || "piano") + " " + vol + "%" + (armed ? "" : " (click for sound)") : "";
-    if (s.fx && s.fx.seq && s.fx.seq !== fxSeen) { fxSeen = s.fx.seq; playFx(s.fx.name, s.fx.volume); }
+    if (s.fx && s.fx.seq) {
+      // First tick adopts the stamped seq without playing: the hub keeps
+      // the last FX in state indefinitely, so a fresh page load must not
+      // replay a one-shot fired long before it opened.
+      if (!fxPrimed) { fxPrimed = true; fxSeen = s.fx.seq; }
+      else if (s.fx.seq !== fxSeen) { fxSeen = s.fx.seq; playFx(s.fx.name, s.fx.volume); }
+    }
     document.body.style.background = THEME_BG[s.theme] || "#111";
     const wash = document.getElementById("wash");
     if (s.theme === "candle") {
@@ -992,8 +1028,11 @@ async function tick() {
     if (s.animation) startAnim(s.animation); else stopAnim();
     if (s.audio === "play") {
       ensureAudio();
-      if (bedPlaying()) setBedLevel(vol); else startBed(s.track, vol);
-    } else stopBed();
+      const wantTrack = s.track || "piano";
+      if (bedPlaying() && playingTrack !== wantTrack) stopBed();
+      if (bedPlaying()) setBedLevel(vol);
+      else { startBed(wantTrack, vol); playingTrack = bedPlaying() ? wantTrack : null; }
+    } else { stopBed(); playingTrack = null; }
   } catch (e) { document.getElementById("text").textContent = "hub unreachable"; }
 }
 tick();

@@ -262,6 +262,13 @@ function renderCard() {
     h += '<div class="row"><label class="field" for="c-theme">Theme</label><select id="c-theme"><option value="">Default</option><option value="live">Live</option><option value="work">Work</option><option value="focus">Focus</option><option value="warm">Warm</option><option value="candle">Candle</option><option value="sunset">Sunset</option><option value="ocean">Ocean</option><option value="slate">Slate</option><option value="rose">Rose</option></select></div>' +
       '<div class="row"><label class="field" for="c-anim">Animation</label><select id="c-anim"><option value="">None</option><option value="fireplace">Fireplace</option><option value="fishtank">Fish tank</option><option value="underwater">Underwater reef</option><option value="starfield">Starfield</option><option value="nebula">Nebula (JWST infrared)</option><option value="galaxy">Galaxy (Hubble spiral)</option><option value="code">Code rain (programming)</option><option value="arcade">Arcade (gaming)</option><option value="gears">Gears (crafting / Gunpla)</option><option value="dice">Dice (D&amp;D)</option><option value="puzzle">Puzzle</option><option value="bistro">Bistro (food / drink)</option><option value="tailor">Tailor (cosplay / sewing)</option><option value="unbox">Unboxing</option><option value="aperture">Aperture (camera)</option><option value="circuit">Circuit (tech news)</option><option value="photons">Photons (Scotty Photon)</option></select></div>' +
       '<div class="row"><label class="field" for="c-text">Text</label><input type="text" id="c-text" placeholder="Tonight: co-op night"></div>' +
+      '<div class="row"><label class="field" for="c-font">Font</label><select id="c-font"><option value="system">System</option><option value="serif">Serif</option><option value="mono">Mono</option><option value="condensed">Condensed</option><option value="rounded">Rounded</option><option value="display">Display</option><option value="hand">Hand</option></select>' +
+      '<label class="field" for="c-size">Size</label><select id="c-size"><option value="xs">XS</option><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option><option value="xl">XL</option><option value="xxl">XXL</option><option value="xxxl">XXXL</option></select></div>' +
+      '<div class="row"><label class="field"><input type="checkbox" id="c-bold"> bold</label>' +
+      '<label class="field"><input type="checkbox" id="c-italic"> italic</label>' +
+      '<label class="field" for="c-color">Color</label><input type="color" id="c-color" value="#eeeeee">' +
+      '<label class="field" for="c-ol-color">Outline</label><input type="color" id="c-ol-color" value="#000000">' +
+      '<label class="field" for="c-ol-w">Outline px</label><input type="number" id="c-ol-w" value="0" min="0" max="12"></div>' +
       '<div class="row"><label class="field" for="c-ttl">Show s</label><input type="number" id="c-ttl" value="0" min="0" max="3600"></div>' +
       '<div class="row"><button onclick="screenPush()">Push to screen</button><button onclick="screenClear()">Clear</button></div>' +
       '<hr><div class="row"><span class="hint">Audio</span></div><div class="row"><label class="field" for="c-track">Track</label><select id="c-track"><option value="piano">Piano</option><option value="eurobeat">Eurobeat</option><option value="dance">Dance</option><option value="synthwave">Synthwave</option><option value="ocean">Ocean</option><option value="space">Space</option><option value="lofi">Lo-fi (co-working)</option><option value="chiptune">Chiptune (gaming)</option></select></div>' +
@@ -276,7 +283,8 @@ function renderCard() {
       '<p class="hint">Steps nudge the strip brighter or dimmer.</p>';
   } else {
     if (effFamily(d) === "gvm" || effFamily(d) === "ninja" || effFamily(d) === "mock")
-      h += '<div class="row"><button onclick="lightPower(\'on\')">On</button><button onclick="lightPower(\'off\')">Off</button></div>';
+      h += '<div class="row"><button onclick="lightPower(\'on\')">On</button><button onclick="lightPower(\'off\')">Off</button>' +
+        (effFamily(d) === "ninja" ? '<button onclick="lightExitScene()">Exit scene</button>' : '') + '</div>';
     else
       h += '<p class="hint">DMX has no power switch — 0% is dark.</p>';
     h += sliderRow("c-br", "Brightness", 0, 100, 1, initVal(d.id, "brightness", 5), "%", "colorPadSync()") +
@@ -300,7 +308,16 @@ function renderCard() {
     document.getElementById("c-theme").value = initVal(d.id, "theme", "");
     document.getElementById("c-anim").value = initVal(d.id, "animation", "");
     document.getElementById("c-text").value = initVal(d.id, "text", "");
+    const sty = initVal(d.id, "text_style", {}) || {};
+    document.getElementById("c-font").value = sty.font || "system";
+    document.getElementById("c-size").value = sty.size || "medium";
+    document.getElementById("c-bold").checked = sty.bold === true;
+    document.getElementById("c-italic").checked = sty.italic === true;
+    if (/^#[0-9a-fA-F]{6}$/.test(sty.color || "")) document.getElementById("c-color").value = sty.color;
+    if (sty.outline && /^#[0-9a-fA-F]{6}$/.test(sty.outline.color || "")) document.getElementById("c-ol-color").value = sty.outline.color;
+    document.getElementById("c-ol-w").value = (sty.outline && sty.outline.width) || 0;
     document.getElementById("c-track").value = initVal(d.id, "track", "piano");
+    screenSyncPlaying(d.id);
   }
   COLOR_PAD = null;
   if (d.type !== "screen" && d.driver !== "ir" && caps.rgb) {
@@ -371,6 +388,14 @@ async function lightPower(on) {
   } catch (e) { out({error: String(e)}, false); }
 }
 
+async function lightExitScene() {
+  const d = current();
+  try {
+    const where = studio() + "/" + d.id;
+    out(await jpost("/api/testbench/ninja/set", JSON.stringify({light: where, exit_scene: true})), true, "Exit scene");
+  } catch (e) { out({error: String(e)}, false); }
+}
+
 async function lightBright() {
   const d = current(), v = parseInt(document.getElementById("c-br-n").value, 10);
   try {
@@ -404,9 +429,9 @@ async function resetOne(d) {
   const steps = [];
   if (d.type === "screen") {
     const body = {screen: d.id, theme: want.theme || "", text: want.text || "",
-      animation: want.animation || ""};
+      animation: want.animation || "", text_style: want.text_style || screenDefaultStyle()};
     await sendScreenPush(body);
-    sessWrite(d.id, {theme: body.theme, text: body.text, animation: body.animation});
+    sessWrite(d.id, {theme: body.theme, text: body.text, animation: body.animation, text_style: body.text_style});
     return ["pushed " + (body.theme || "default theme")];
   }
   if (d.driver === "ir") {
@@ -426,6 +451,10 @@ async function resetOne(d) {
   if (flipped) sessWrite(d.id, {transport: want.transport});
   // Reset restores saved levels exactly, so it always allows bright: the
   // checkbox guards ad-hoc slider moves, not a deliberate restore.
+  if (effFamily(d) === "ninja") {
+    const where = studio() + "/" + d.id;
+    await jpost("/api/testbench/ninja/set", JSON.stringify({light: where, exit_scene: true})); steps.push("scene exit");
+  }
   if (want.power !== undefined && (effFamily(d) === "gvm" || effFamily(d) === "ninja")) {
     await sendPower(d, want.power); steps.push("power " + want.power);
   }
@@ -544,6 +573,18 @@ async function sendScreenPush(body) {
   return jpost("/api/testbench/screen/push", JSON.stringify(body));
 }
 
+function screenStyle() {
+  const w = Math.max(0, Math.min(12, parseInt(document.getElementById("c-ol-w").value, 10) || 0));
+  return {font: document.getElementById("c-font").value,
+    size: document.getElementById("c-size").value,
+    bold: document.getElementById("c-bold").checked,
+    italic: document.getElementById("c-italic").checked,
+    color: document.getElementById("c-color").value,
+    outline: w > 0 ? {color: document.getElementById("c-ol-color").value, width: w} : null};
+}
+function screenDefaultStyle() {
+  return {font: "system", size: "medium", bold: false, italic: false, color: "#eeeeee", outline: null};
+}
 async function screenPush() {
   try {
     const ttl = parseInt(document.getElementById("c-ttl").value, 10);
@@ -551,19 +592,24 @@ async function screenPush() {
       screen: deviceId(),
       theme: document.getElementById("c-theme").value,
       text: document.getElementById("c-text").value || null,
-      animation: document.getElementById("c-anim").value};
+      animation: document.getElementById("c-anim").value, text_style: screenStyle()};
     if (body.text && ttl > 0) body.text_ttl_s = ttl;
     const r = await sendScreenPush(body);
-    sessWrite(deviceId(), {theme: body.theme || "", text: body.text || "", animation: body.animation || ""});
+    sessWrite(deviceId(), {theme: body.theme || "", text: body.text || "", animation: body.animation || "", text_style: body.text_style});
     out(r, true, "Pushed to " + (current().name || deviceId()));
   } catch (e) { out({error: String(e)}, false); }
 }
 
 async function screenClear() {
+  // Clear resets the whole glass: visuals go blank AND the bed stops, so
+  // music can never outlive a Clear.
   try {
     const r = await sendScreenPush({screen: deviceId(), theme: "", text: "", animation: ""});
+    if (!r.ok) { out(r, false, "Clear failed: " + (r.error || "?")); return; }
     sessWrite(deviceId(), {theme: "", text: "", animation: ""});
-    out(r, true, "Cleared " + (current().name || deviceId()));
+    const a = await jpost("/api/testbench/screen/audio", JSON.stringify({screen: deviceId(), action: "stop"}));
+    screenPlaying = false;
+    out(r, a.ok, a.ok ? ("Cleared " + (current().name || deviceId())) : ("Visuals cleared; bed stop failed: " + (a.error || "?")));
   } catch (e) { out({error: String(e)}, false); }
 }
 
@@ -591,6 +637,20 @@ function screenVolume() {
   if (!screenPlaying) return;
   clearTimeout(screenVolTimer);
   screenVolTimer = setTimeout(() => screenAudio("play", true), 150);
+}
+
+async function screenSyncPlaying(id) {
+  // A bed started elsewhere (modality, another tab) still counts as
+  // playing, so the live volume slider works from the first drag.
+  try {
+    const st = await jpost("/api/testbench/screen/state", JSON.stringify({screen: id}));
+    if (id !== deviceId()) return;
+    screenPlaying = !!(st.ok && st.state && st.state.audio === "play");
+    if (screenPlaying && typeof st.state.volume === "number") {
+      document.getElementById("c-vol").value = st.state.volume;
+      document.getElementById("c-vol-n").value = st.state.volume;
+    }
+  } catch (e) { screenPlaying = false; }
 }
 
 loadStudios();

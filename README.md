@@ -32,8 +32,9 @@ round trip.
 - **Orchestrator:** prompt + target + scope (all/zones/lights) over mock,
   Meta, local-GPU, or free-tier providers, with per-fixture baselines,
   power caps, screen animations, one critique pass, per-direct timings,
-  restore-to-defaults, and save-as-preset. Voice input on the dashboard
-  (Chrome/Edge, with stop).
+  restore-to-defaults, and save-as-preset, plus opt-in AI permissions
+  (light scenes, full power past caps, kiosk audio beds). Voice input
+  on the dashboard (Chrome/Edge, with stop).
 - **Screens:** kiosk page with pushed themes/text, WebAudio bed, and
   self-reload across hub restarts.
 - **Presentations:** captioned multi-step shows with narration wash,
@@ -69,7 +70,7 @@ round trip.
 
 ## Pages
 
-- `/` dashboard: health, modalities (run/stop/undo/snapshot), zones, power, OBS, orchestrator
+- `/` dashboard: health, modalities (run/stop/undo/snapshot), zones, power, OBS, orchestrator, presets
 - `/modality` Modality Manager: add/edit/remove the smart collections above
 - `/control` one-asset remote (phone and OBS-dock friendly) + Kasa plugs
 - `/bench` hardware bring-up per driver family (incl. official Kasa plugs)

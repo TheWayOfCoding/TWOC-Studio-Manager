@@ -70,7 +70,7 @@ class NinjaModule(Module):
         return self.drivers["ble"].apply(command)
 
     def set_scene(self, index, brightness=None, allow_intense=False):
-        """Select a scene (0-9 or name). Intense scenes need explicit opt-in."""
+        """Select a scene (0-15 or name). Intense scenes need explicit opt-in."""
         from ..drivers.ninja_ble import scene_index
 
         resolved = scene_index(index)
@@ -80,6 +80,21 @@ class NinjaModule(Module):
                 "pass allow_intense=True from an explicit human trial"
             )
         command = {"scene": resolved}
+        if brightness is not None:
+            command["brightness"] = brightness
+        return self.drivers["ble"].apply(command)
+
+    def exit_scene(self, brightness=None):
+        """Leave scene mode for a steady look. Always allowed (safe direction).
+
+        Uses the last-sent brightness, or the gentle 5% default when nothing
+        went out since hub start (a stale strobe still needs an off-ramp).
+        """
+        if brightness is None:
+            state = self.drivers["ble"].get_state().state or {}
+            if not state.get("transmitted", True):
+                brightness = 5
+        command = {"scene": None}
         if brightness is not None:
             command["brightness"] = brightness
         return self.drivers["ble"].apply(command)

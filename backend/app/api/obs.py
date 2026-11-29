@@ -2,6 +2,7 @@
 """Bench + studio endpoints for OBS. Passwords pass through, never stored."""
 
 import threading
+from datetime import datetime
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
@@ -30,6 +31,40 @@ class SwitchBody(ObsBody):
 class StreamBody(ObsBody):
     action: str
     confirmed: bool = False
+
+
+class ScreenshotBody(ObsBody):
+    source: str
+    image_path: str | None = None
+    preview: bool = False
+    image_format: str = "png"
+    image_width: int | None = None
+    image_height: int | None = None
+    image_quality: int | None = None
+
+
+def _screenshot_filename(image_format):
+    """Fresh timestamped name (OBS overwrites repeats, so collisions stay harmless)."""
+    ext = {"jpeg": "jpg"}.get((image_format or "png").lower(), (image_format or "png").lower())
+    return f"screenshot-{datetime.now().strftime('%Y%m%d-%H%M%S')}.{ext}"
+
+
+def _screenshot_path(module, image_path, image_format):
+    """Explicit path wins; otherwise OBS's own folder + a timestamped name.
+
+    Returns (path, error): error names an OBS-side failure (no record
+    directory reported) without raising, mirroring the scenes fallback.
+    """
+    override = (image_path or "").strip() or None
+    if override is not None:
+        return override, None
+    record = module.record_directory()
+    if not record.ok:
+        return None, record.error or "OBS reported no record directory"
+    folder = ((record.state or {}).get("recordDirectory") or "").strip()
+    if not folder:
+        return None, "OBS reported no record directory"
+    return folder.rstrip("/\\") + "/" + _screenshot_filename(image_format), None
 
 
 def _module(body):
@@ -82,6 +117,35 @@ def obs_switch(body: SwitchBody):
     return {"ok": result.ok, "state": result.state, "error": result.error}
 
 
+@router.post("/api/testbench/obs/screenshot")
+def obs_screenshot(body: ScreenshotBody):
+    """Screenshot a source (scene names work): preview pulls the image back,
+    otherwise OBS saves to image_path (or its own folder by default)."""
+    module = None
+    try:
+        module = _module(body)
+        if body.preview:
+            result = module.screenshot_data_source(
+                body.source, body.image_format, body.image_width, body.image_height, body.image_quality
+            )
+            return {"ok": result.ok, "path": None, "state": result.state, "error": result.error}
+        path, path_error = _screenshot_path(module, body.image_path, body.image_format)
+        if path is None:
+            return {"ok": False, "path": None, "state": {}, "error": path_error}
+        result = module.screenshot_source(
+            body.source, body.image_format, path,
+            body.image_width, body.image_height, body.image_quality,
+        )
+        return {"ok": result.ok, "path": path, "state": result.state, "error": result.error}
+    except ObsModuleError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    finally:
+        if module is not None:
+            module.close()
+
+
 @router.post("/api/testbench/obs/stream")
 def obs_stream(body: StreamBody):
     """Start/stop streaming. Refuses without explicit confirmation."""
@@ -110,6 +174,16 @@ class StudioStreamBody(BaseModel):
 
 class StudioCollectionBody(BaseModel):
     collection: str
+
+
+class StudioScreenshotBody(BaseModel):
+    source: str | None = None
+    image_path: str | None = None
+    preview: bool = False
+    image_format: str = "png"
+    image_width: int | None = None
+    image_height: int | None = None
+    image_quality: int | None = None
 
 
 def _registry_or_404(request, studio_id):
@@ -260,6 +334,49 @@ def obs_studio_collection(studio_id: str, body: StudioCollectionBody, request: R
     finally:
         module.close()
     return {"ok": result.ok, "state": result.state, "error": result.error}
+
+
+@router.post("/api/studios/{studio_id}/obs/screenshot")
+def obs_studio_screenshot(studio_id: str, body: StudioScreenshotBody, request: Request):
+    """Screenshot the program scene (or a named source).
+
+    Blank source resolves the current program scene first. Preview pulls
+    the image bytes back; otherwise OBS saves to image_path, or to its own
+    folder with a timestamped name when image_path is blank. The reply
+    names the saved path so the file is findable.
+    """
+    _registry_or_404(request, studio_id)
+    module, _safe = _studio_obs_or_422(request, studio_id)
+    try:
+        target = (body.source or "").strip() or None
+        if target is None:
+            scenes = module.list_scenes()
+            if not scenes.ok:
+                return {"ok": False, "source": None, "path": None, "state": {}, "error": scenes.error}
+            target = (scenes.state or {}).get("currentProgramSceneName")
+            if not target:
+                return {"ok": False, "source": None, "path": None, "state": {},
+                        "error": "no program scene found"}
+        if body.preview:
+            result = module.screenshot_data_source(
+                target, body.image_format, body.image_width, body.image_height, body.image_quality
+            )
+            return {"ok": result.ok, "source": target, "path": None,
+                    "state": result.state, "error": result.error}
+        path, path_error = _screenshot_path(module, body.image_path, body.image_format)
+        if path is None:
+            return {"ok": False, "source": target, "path": None, "state": {}, "error": path_error}
+        result = module.screenshot_source(
+            target, body.image_format, path,
+            body.image_width, body.image_height, body.image_quality,
+        )
+    except ObsModuleError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    finally:
+        module.close()
+    return {"ok": result.ok, "source": target, "path": path, "state": result.state, "error": result.error}
 
 
 @router.post("/api/studios/{studio_id}/obs/stream")

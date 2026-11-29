@@ -38,9 +38,16 @@ MAX_GM = 10
 PRESET_TILES = [3000, 4000, 5200, 5500, 6000, 7000]  # app tile order, index 0-5
 CUSTOM_PRESET = 0x64  # slider-set CCT carries this in the preset slot
 MIN_SCENE = 0
-MAX_SCENE = 9
+MAX_SCENE = 15
+# App FX tabs (CH:3-C screenshot, Nov 2026): CCT tab holds 0-9
+# (capture-verified on air); the RGB tab repeats those plus Fire
+# work1-3, Police, Ambulance, Fire truck, whose indices are ASSUMED
+# sequential (10-15) from tab order — not yet capture-verified, so
+# confirm each against the app before trusting it.
 SCENES = ["Flash", "Burst", "Flash lamp", "Blink", "Weld", "SOS",
-          "Candlelight", "Flame", "CCT LOOP", "TV"]
+          "Candlelight", "Flame", "CCT LOOP", "TV",
+          "Fire work1", "Fire work2", "Fire work3",
+          "Police", "Ambulance", "Fire truck"]
 FX_MODE_MARKER = 0x02  # preset slot carries this on scene broadcasts (observed)
 
 GENTLE_PERCENT_MAX = 10  # bench rule (mirrors DMX): brighter needs allow_bright
@@ -118,7 +125,7 @@ def manufacturer_payload(frame):
 
 
 def scene_index(name_or_index):
-    """0-based scene index from int 0-9 or case-insensitive scene name."""
+    """0-based scene index from int 0-15 or case-insensitive scene name."""
     if isinstance(name_or_index, int) and not isinstance(name_or_index, bool):
         if MIN_SCENE <= name_or_index <= MAX_SCENE:
             return name_or_index
@@ -127,7 +134,7 @@ def scene_index(name_or_index):
         for i, name in enumerate(SCENES):
             if name.lower() == want:
                 return i
-    raise NinjaError(f"scene must be 0-9 or one of {SCENES}, got {name_or_index!r}")
+    raise NinjaError(f"scene must be {MIN_SCENE}-{MAX_SCENE} or one of {SCENES}, got {name_or_index!r}")
 
 
 def build_scene(channel, group, scene, brightness, counter=0):
@@ -534,7 +541,7 @@ class NinjaBleDriver(Driver):
     Every transmission is a COMPLETE look: partial commands merge into the
     last-sent look for this address (counter increments per broadcast).
     Commands: {"brightness": 0-100}, {"cct": 2500-8500 step 100},
-    {"gm": -10-10}, {"preset": 0-5}, {"scene": 0-9|name},
+    {"gm": -10-10}, {"preset": 0-5}, {"scene": 0-15|name},
     {"power": "on"|"off"} (off zeroes brightness; on restores),
     {"raw": hex} (27 verbatim bytes, bring-up only).
     """
@@ -657,6 +664,7 @@ class NinjaBleDriver(Driver):
                 if look["brightness"] > 0:
                     self._resume_brightness = look["brightness"]
                 look["brightness"] = 0
+                look["scene"] = None  # off parks the FX slot: on resumes steady
             else:
                 look["brightness"] = self._resume_brightness
                 if look["brightness"] <= 0:

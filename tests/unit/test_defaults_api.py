@@ -118,6 +118,19 @@ def test_create_rejects_bad_shapes(tmp_path):
         assert client.post(base, json=_set(devices={"demo-key": {"power": "maybe"}})).status_code == 422
         assert client.post(base, json=_set(devices={"demo-key": {}})).status_code == 422
         assert client.post(base, json=_set(devices={"demo-screen": {"theme": 3}})).status_code == 422
+        assert client.post(
+            base, json=_set(devices={"demo-screen": {"text_style": {"font": "nope"}}})
+        ).status_code == 422
+        assert client.post(
+            base, json=_set(devices={"demo-screen": {"text_style": {"outline": {"color": "#000", "width": 13}}}})
+        ).status_code == 422
+        assert client.post(
+            base,
+            json=_set(devices={"demo-screen": {
+                "theme": "live", "text": "Hi",
+                "text_style": {"font": "serif", "size": "large", "bold": True,
+                               "color": "#fff", "outline": {"color": "#000", "width": 2}}}}),
+        ).status_code == 200
         assert client.post(base, json=_set(plugs={"plug-1": {"on": "yes"}})).status_code == 422
         assert client.post(base, json=_set(plugs={"plug-1": {"on": True, "extra": 1}})).status_code == 422
 

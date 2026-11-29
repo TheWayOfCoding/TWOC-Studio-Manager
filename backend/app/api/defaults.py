@@ -37,7 +37,7 @@ RESERVED_IDS = {"assign"}
 
 LIGHT_KEYS = {"power", "intensity", "cct", "hue", "saturation", "page", "transport"}
 STRIP_KEYS = {"power", "color"}
-SCREEN_KEYS = {"theme", "text", "animation"}
+SCREEN_KEYS = {"theme", "text", "animation", "text_style"}
 SCREEN_VALUE_LIMIT = 500
 
 
@@ -105,9 +105,16 @@ def _check_strip_values(device_id, values):
 
 
 def _check_screen_values(device_id, values):
+    from ..drivers.screen import check_text_style
+
     for key, value in values.items():
         if key not in SCREEN_KEYS:
             raise DefaultSetSaveError(f"{device_id}: unknown screen value {key!r}")
+        if key == "text_style":
+            _, error = check_text_style(value)
+            if error:
+                raise DefaultSetSaveError(f"{device_id}: {error}")
+            continue
         if not isinstance(value, str) or len(value) > SCREEN_VALUE_LIMIT:
             raise DefaultSetSaveError(f"{device_id}: {key} must be text (<= {SCREEN_VALUE_LIMIT} chars)")
 

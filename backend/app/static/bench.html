@@ -106,7 +106,8 @@ fixture ignored the broadcast — say so.</p>
 <div class="step"><h3 class="step-h"><span class="n">4</span> Scene (photo-risk <b>intense</b>, always asks first)</h3>
 <div class="row"><label class="field">scene <select id="ninja-scene"></select></label>
 <button onclick="ninjaScene()">Set scene</button>
-<span class="hint">pick CCT above to exit back to a steady look.</span></div></div>
+<button onclick="ninjaExitScene()">Exit scene</button>
+<span class="hint">Exit scene returns to a steady look. Power off also parks the FX slot.</span></div></div>
 <details><summary>Raw 27-byte send (bring-up only)</summary>
 <p class="hint">Sends verbatim payload bytes to the target above — no validation beyond
 length. Prefer the sections above; use this only to replay captures.</p>
@@ -191,6 +192,14 @@ bring-up only; prefer the light panels above.</p>
 <button onclick="scrClear()">Clear</button>
 <button onclick="scrState()">State</button>
 <button onclick="scrReset()">Reset to default</button></div>
+<div class="row"><label class="field">font <select id="scr-font"><option value="system">System</option><option value="serif">Serif</option><option value="mono">Mono</option><option value="condensed">Condensed</option><option value="rounded">Rounded</option><option value="display">Display</option><option value="hand">Hand</option></select></label>
+<label class="field">size <select id="scr-size"><option value="xs">XS</option><option value="small">Small</option><option value="medium" selected>Medium</option><option value="large">Large</option><option value="xl">XL</option><option value="xxl">XXL</option><option value="xxxl">XXXL</option></select></label>
+<label class="field"><input type="checkbox" id="scr-bold"> bold</label>
+<label class="field"><input type="checkbox" id="scr-italic"> italic</label>
+<label class="field">color <input type="color" id="scr-color" value="#eeeeee"></label>
+<label class="field">outline <input type="color" id="scr-ol-color" value="#000000"></label>
+<label class="field">outline px <input type="number" id="scr-ol-w" value="0" min="0" max="12" style="width:4em"></label>
+<button onclick="scrStyleReset()">Reset style</button></div>
 <div class="row"><label class="field">track <select id="scr-track"><option value="piano">Piano</option><option value="eurobeat">Eurobeat</option><option value="dance">Dance</option><option value="synthwave">Synthwave</option><option value="ocean">Ocean</option><option value="space">Space</option><option value="lofi">Lo-fi (co-working)</option><option value="chiptune">Chiptune (gaming)</option></select></label>
 <label class="field">vol <input type="range" id="scr-vol" min="0" max="100" value="100" oninput="document.getElementById('scr-vol-n').value=this.value; scrVolume()"><input type="number" id="scr-vol-n" min="0" max="100" value="100" style="width:4em" onchange="document.getElementById('scr-vol').value=this.value; scrVolume()"> %</label>
 <button onclick="scrAudio('play')">Play bed</button>
@@ -665,9 +674,12 @@ function ninjaTarget() {
   return {...base, channel: parseInt(document.getElementById("ninja-ch").value, 10),
     group: document.getElementById("ninja-grp").value.toUpperCase()};
 }
+let NINJA_SCENES_OK = {};
 function fillNinjaLights(r) {
+  NINJA_SCENES_OK = {};
+  for (const p of r.lights || []) NINJA_SCENES_OK[p.id] = p.scenes !== false;
   document.getElementById("ninja-light").innerHTML = "<option value=''>direct ch/grp</option>" +
-    r.lights.map(p => '<option value="' + p.id + '">' + esc(p.name) + " (ch" + p.channel + p.group + ")</option>").join("");
+    r.lights.map(p => '<option value="' + p.id + '">' + esc(p.name) + " (ch" + p.channel + p.group + ")" + (p.scenes === false ? " — steady only" : "") + "</option>").join("");
   seedNinja();
 }
 function fillNinjaScenes(r) {
@@ -727,8 +739,8 @@ async function ninjaReset() {
   await ensureDefaults(studio);
   const want = defaultValues(studio, id);
   if (!Object.keys(want).length) { out("ninja", {error: "no saved default for " + id}, false); return; }
-  const body = {light: studio + "/" + id, allow_bright: true};
-  const steps = [], mem = {};
+  const body = {light: studio + "/" + id, allow_bright: true, exit_scene: true};
+  const steps = ["scene exit"], mem = {};
   if (want.power !== undefined) { body.power = want.power; steps.push("power " + want.power); mem.power = want.power; }
   if (want.intensity !== undefined) { body.brightness = want.intensity; steps.push("power " + want.intensity + "%"); mem.brightness = want.intensity; }
   if (want.cct !== undefined) { body.cct = want.cct; steps.push("CCT " + want.cct + "K"); mem.cct = want.cct; }
@@ -747,9 +759,15 @@ async function ninjaCct() { const v = parseInt(document.getElementById("ninja-cc
 async function ninjaGm() { const v = parseInt(document.getElementById("ninja-gm").value, 10); ninjaSet({gm: v}, "GM → " + v); }
 async function ninjaScene() {
   const v = parseInt(document.getElementById("ninja-scene").value, 10);
+  const picked = document.getElementById("ninja-light").value || null;
+  if (picked && NINJA_SCENES_OK[picked] === false) {
+    out("ninja", {error: picked + " does not play scenes (steady-only model)"}, false);
+    return;
+  }
   if (!confirm("Scene " + v + " is UNTESTED (photo-risk intense). Look away. Continue?")) return;
   ninjaSet({scene: v, allow_intense: true}, "Scene → " + v);
 }
+async function ninjaExitScene() { ninjaSet({exit_scene: true}, "Exit scene (" + ninjaWhere() + ")"); }
 async function ninjaRaw() {
   try { const r = await jpost("/api/testbench/ninja/raw", JSON.stringify({...ninjaTarget(), payload: document.getElementById("ninja-raw").value}));
     out("ninja", r, r.ok, r.ok ? "Raw payload sent" : ("Raw send failed: " + (r.error || "?"))); }
@@ -1061,20 +1079,38 @@ async function seedScr() {
   document.getElementById("scr-theme").value = initVal(BENCH_STUDIO, id, "theme", "live");
   document.getElementById("scr-anim").value = initVal(BENCH_STUDIO, id, "animation", "");
   document.getElementById("scr-text").value = initVal(BENCH_STUDIO, id, "text", "");
+  const sty = initVal(BENCH_STUDIO, id, "text_style", {}) || {};
+  document.getElementById("scr-font").value = sty.font || "system";
+  document.getElementById("scr-size").value = sty.size || "medium";
+  document.getElementById("scr-bold").checked = sty.bold === true;
+  document.getElementById("scr-italic").checked = sty.italic === true;
+  if (/^#[0-9a-fA-F]{6}$/.test(sty.color || "")) document.getElementById("scr-color").value = sty.color;
+  if (sty.outline && /^#[0-9a-fA-F]{6}$/.test(sty.outline.color || "")) document.getElementById("scr-ol-color").value = sty.outline.color;
+  document.getElementById("scr-ol-w").value = (sty.outline && sty.outline.width) || 0;
   document.getElementById("scr-track").value = initVal(BENCH_STUDIO, id, "track", "piano");
   const vol = initVal(BENCH_STUDIO, id, "volume", 100);
   document.getElementById("scr-vol").value = vol;
   document.getElementById("scr-vol-n").value = vol;
+  // A bed started elsewhere (modality, another tab) still counts as
+  // playing, so the live volume slider works from the first drag.
+  try {
+    const st = await jpost("/api/testbench/screen/state", JSON.stringify({screen: id}));
+    scrPlaying = !!(st.ok && st.state && st.state.audio === "play");
+    if (scrPlaying && typeof st.state.volume === "number") {
+      document.getElementById("scr-vol").value = st.state.volume;
+      document.getElementById("scr-vol-n").value = st.state.volume;
+    }
+  } catch (e) { scrPlaying = false; }
 }
 async function scrReset() {
   const id = scrId();
   await ensureDefaults(BENCH_STUDIO);
   const want = defaultValues(BENCH_STUDIO, id);
   if (!Object.keys(want).length) { out("scr", {error: "no saved default for " + id}, false); return; }
-  const body = {screen: id, theme: want.theme || "", text: want.text || "", animation: want.animation || ""};
+  const body = {screen: id, theme: want.theme || "", text: want.text || "", animation: want.animation || "", text_style: want.text_style || scrDefaultStyle()};
   try { const r = await jpost("/api/testbench/screen/push", JSON.stringify(body));
     if (!r.ok) throw new Error(r.error || "reset refused");
-    sessWrite(BENCH_STUDIO, id, {theme: body.theme, text: body.text, animation: body.animation});
+    sessWrite(BENCH_STUDIO, id, {theme: body.theme, text: body.text, animation: body.animation, text_style: body.text_style});
     out("scr", {reset: id}, true, id + " reset: pushed " + (body.theme || "default theme"));
     seedScr();
   } catch (e) { out("scr", {error: String(e)}, false); }
@@ -1083,23 +1119,50 @@ async function scrFx() {
   try { const r = await jpost("/api/testbench/screen/fx", JSON.stringify({screen: scrId(), fx: document.getElementById("scr-fx").value, volume: 40}));
     out("scr", r, r.ok, "FX " + document.getElementById("scr-fx").value); } catch (e) { out("scr", {error: String(e)}, false); }
 }
+function scrStyle() {
+  const w = Math.max(0, Math.min(12, parseInt(document.getElementById("scr-ol-w").value, 10) || 0));
+  return {font: document.getElementById("scr-font").value,
+    size: document.getElementById("scr-size").value,
+    bold: document.getElementById("scr-bold").checked,
+    italic: document.getElementById("scr-italic").checked,
+    color: document.getElementById("scr-color").value,
+    outline: w > 0 ? {color: document.getElementById("scr-ol-color").value, width: w} : null};
+}
+function scrDefaultStyle() {
+  return {font: "system", size: "medium", bold: false, italic: false, color: "#eeeeee", outline: null};
+}
+async function scrStyleReset() {
+  try { const r = await jpost("/api/testbench/screen/push", JSON.stringify({screen: scrId(), text_style: scrDefaultStyle()}));
+    if (!r.ok) throw new Error(r.error || "style reset refused");
+    sessWrite(BENCH_STUDIO, scrId(), {text_style: scrDefaultStyle()});
+    out("scr", {reset: "style"}, true, "Caption style reset to default");
+    seedScr();
+  } catch (e) { out("scr", {error: String(e)}, false); }
+}
 function scrId() { return document.getElementById("scr-id").value || "kqc-screen"; }
 async function scrPush() {
   document.getElementById("scr-link").href = "/screen/" + encodeURIComponent(scrId());
   const ttl = parseInt(document.getElementById("scr-ttl").value, 10);
-  const body = {screen: scrId(), theme: document.getElementById("scr-theme").value,
+  const body = {screen: scrId(), theme: document.getElementById("scr-theme").value, text_style: scrStyle(),
     text: document.getElementById("scr-text").value || null,
     animation: document.getElementById("scr-anim").value};
   if (body.text && ttl > 0) body.text_ttl_s = ttl;
   try { const r = await jpost("/api/testbench/screen/push", JSON.stringify(body));
-    if (r.ok) sessWrite(BENCH_STUDIO, scrId(), {theme: body.theme || "", text: body.text || "", animation: body.animation || ""});
+    if (r.ok) sessWrite(BENCH_STUDIO, scrId(), {theme: body.theme || "", text: body.text || "", animation: body.animation || "", text_style: body.text_style});
     out("scr", r, r.ok, r.ok ? ("Pushed to " + scrId()) : ("Push failed: " + (r.error || "?"))); }
   catch (e) { out("scr", {error: String(e)}, false); }
 }
 async function scrClear() {
-  try { const r = await jpost("/api/testbench/screen/push", JSON.stringify({screen: scrId(), theme: "", text: "", animation: ""}));
-    if (r.ok) sessWrite(BENCH_STUDIO, scrId(), {theme: "", text: "", animation: ""});
-    out("scr", r, r.ok, r.ok ? ("Cleared " + scrId()) : ("Clear failed: " + (r.error || "?"))); }
+  // Clear resets the whole glass: visuals go blank AND the bed stops, so
+  // music can never outlive a Clear.
+  try {
+    const r = await jpost("/api/testbench/screen/push", JSON.stringify({screen: scrId(), theme: "", text: "", animation: ""}));
+    if (!r.ok) { out("scr", r, false, "Clear failed: " + (r.error || "?")); return; }
+    sessWrite(BENCH_STUDIO, scrId(), {theme: "", text: "", animation: ""});
+    const a = await jpost("/api/testbench/screen/audio", JSON.stringify({screen: scrId(), action: "stop"}));
+    scrPlaying = false;
+    out("scr", r, a.ok, a.ok ? ("Cleared " + scrId()) : ("Visuals cleared; bed stop failed: " + (a.error || "?")));
+  }
   catch (e) { out("scr", {error: String(e)}, false); }
 }
 async function scrState() {

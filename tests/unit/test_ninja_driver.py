@@ -73,8 +73,11 @@ def test_scene_index_names_and_numbers():
     assert scene_index(9) == 9
     assert scene_index("TV") == 9
     assert scene_index("cct loop") == 8
+    assert scene_index(10) == 10
+    assert scene_index("Police") == 13
+    assert scene_index("fire truck") == 15
     with pytest.raises(NinjaError):
-        scene_index(10)
+        scene_index(16)
     with pytest.raises(NinjaError):
         scene_index("disco")
 
@@ -487,3 +490,27 @@ def test_apply_many_empty_sends_nothing():
     driver = NinjaBleDriver("n", 3, "A", backend="mock")
     assert driver.apply_many([]) == []
     assert driver.advertiser.published == []
+
+
+def test_power_off_clears_scene():
+    """Power off parks the FX slot: power on resumes steady, never strobing."""
+    driver = NinjaBleDriver("n", 3, "A", backend="mock")
+    assert driver.apply({"brightness": 5}).ok
+    assert driver.apply({"scene": 9}).ok
+    assert driver.look["scene"] == 9
+    assert driver.apply({"power": "off"}).ok
+    assert driver.look["scene"] is None
+    assert driver.look["brightness"] == 0
+
+
+def test_scene_none_broadcasts_steady():
+    """An explicit scene clear sends a steady look at the cached levels."""
+    driver = NinjaBleDriver("n", 3, "B", backend="mock")
+    assert driver.apply({"brightness": 5}).ok
+    assert driver.apply({"scene": 9}).ok
+    result = driver.apply({"scene": None})
+    assert result.ok
+    assert driver.look["scene"] is None
+    assert driver.look["brightness"] == 5
+    frame = bytes.fromhex(driver.advertiser.published[-1]["payload"])
+    assert frame[8] == 0x00  # steady look, not the FX scene marker

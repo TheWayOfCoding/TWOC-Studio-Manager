@@ -15,8 +15,9 @@ client = TestClient(app)
 
 def test_scenes_table():
     body = client.get("/api/testbench/ninja/scenes").json()
-    assert [s["index"] for s in body["scenes"]] == list(range(10))
+    assert [s["index"] for s in body["scenes"]] == list(range(16))
     assert body["scenes"][9]["name"] == "TV"
+    assert body["scenes"][15]["name"] == "Fire truck"
     assert all(s["photo_risk"] == "intense" for s in body["scenes"])
 
 
@@ -142,6 +143,81 @@ def test_state_via_light_seeds_fixed_cct():
         ).json()
         payload = bytes.fromhex(sent["state"]["applied"][0]["state"]["sends"][0]["payload"])
         assert payload[9] == 56
+    finally:
+        registries.clear()
+        registries.update(saved)
+
+
+def test_set_exit_scene():
+    base = {"channel": 19, "group": "A", "mock": True}
+    started = client.post(
+        "/api/testbench/ninja/set",
+        json={**base, "scene": 9, "brightness": 5, "allow_intense": True},
+    )
+    assert started.status_code == 200
+    exited = client.post("/api/testbench/ninja/set", json={**base, "exit_scene": True})
+    assert exited.status_code == 200
+    assert exited.json()["ok"] is True
+    state = client.post("/api/testbench/ninja/state", json=base).json()["state"]
+    assert state["look"]["scene"] is None
+    assert state["look"]["brightness"] == 5
+
+
+def test_set_exit_scene_pristine_defaults_gentle():
+    """Exit with nothing ever sent still lands (dim steady, no pristine error)."""
+    base = {"channel": 19, "group": "B", "mock": True}
+    exited = client.post("/api/testbench/ninja/set", json={**base, "exit_scene": True})
+    assert exited.status_code == 200
+    assert exited.json()["ok"] is True
+    state = client.post("/api/testbench/ninja/state", json=base).json()["state"]
+    assert state["look"]["scene"] is None
+    assert state["look"]["brightness"] == 5
+
+
+def test_lights_list_follows_transport():
+    """A dual fixture lists for BLE bring-up only while it sits on BLE."""
+    from types import SimpleNamespace
+
+    from app.api.ninja import _ninja_devices
+
+    address = {"channel": 3, "group": "B", "dmx": {"dimmer": 1, "cct": 2}}
+    dual_ble = {
+        "id": "w", "name": "W", "driver": "dmx", "transport": "ble", "driverAddress": address,
+    }
+    dual_dmx = dict(dual_ble, id="x", transport="dmx")
+    registry = SimpleNamespace(
+        device_ids=["w", "x"], get_device=lambda item: {"w": dual_ble, "x": dual_dmx}[item]
+    )
+    request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(registries={"s": registry})))
+    assert [device["id"] for _, device in _ninja_devices(request)] == ["w"]
+
+
+def test_set_scene_refuses_model_without_fx():
+    """A light-targeted scene for a steady-only model is a clear 422 (Mark I 400)."""
+    studio = {"id": "u", "name": "u"}
+    devices = [
+        {
+            "id": "big",
+            "name": "Big",
+            "profile": "p400",
+            "driver": "ninja",
+            "driverAddress": {"channel": 4, "group": "A"},
+        }
+    ]
+    profiles = {
+        "p400": {"spec": {}, "effects": [{"name": "steady", "photoRisk": "none"}]},
+    }
+    registries = app.state.registries
+    saved = dict(registries)
+    registries.clear()
+    registries["u"] = Registry(studio, devices, [], [], {}, profiles)
+    try:
+        response = client.post(
+            "/api/testbench/ninja/set",
+            json={"light": "u/big", "scene": 9, "brightness": 5, "allow_intense": True, "mock": True},
+        )
+        assert response.status_code == 422
+        assert "does not play scenes" in response.text
     finally:
         registries.clear()
         registries.update(saved)

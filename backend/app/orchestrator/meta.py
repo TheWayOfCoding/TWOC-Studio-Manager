@@ -13,7 +13,7 @@ import urllib.error
 import urllib.request
 
 from .base import Provider
-from .director import PROMPT_TEMPLATE
+from .director import PROMPT_TEMPLATE, prompt_rules
 
 API_URL = "https://api.meta.ai/v1/responses"
 DEFAULT_MODEL = "muse-spark-1.3-contributor"
@@ -112,6 +112,7 @@ class MetaProvider(Provider):
                                 "targets": targets,
                                 "manifest": json.dumps(manifest),
                                 "prompt": prompt or "",
+                                **prompt_rules(manifest),
                             },
                         }
                     ],

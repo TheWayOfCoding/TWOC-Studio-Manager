@@ -162,3 +162,42 @@ def test_kiosk_liveness_contract_present():
         'fetch("/api/screens/"',
     ):
         assert marker in html
+
+
+@pytest.mark.unit
+def test_kiosk_caption_pen_present():
+    """Styled captions: curated faces/sizes, outline, always above animation."""
+    html = _screen_html()
+    for marker in (
+        "FONT_STACKS",
+        '"display": "Impact',
+        '"hand":',
+        "SIZE_VW",
+        '"medium": 4',
+        '"xxl": 12',
+        '"xxxl": 16',
+        "applyTextStyle",
+        "s.text_style",
+        "webkitTextStroke",
+        "paintOrder",
+        "z-index: 2",
+    ):
+        assert marker in html
+
+
+@pytest.mark.unit
+def test_kiosk_track_switch_and_fx_adopt_present():
+    """The kiosk restarts the bed on track change and never replays stale FX.
+
+    Field report: switching tracks left the old song stuck playing while
+    the glass label showed the new one; a page reload replayed the last
+    one-shot FX unprompted.
+    """
+    html = _screen_html()
+    for marker in (
+        "playingTrack",
+        "wantTrack",
+        "playingTrack !== wantTrack",
+        "fxPrimed",
+    ):
+        assert marker in html

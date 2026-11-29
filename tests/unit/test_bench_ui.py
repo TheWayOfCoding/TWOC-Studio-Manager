@@ -182,6 +182,20 @@ def test_screen_theme_select_ttl_and_clear_present():
         '<option value="fishtank"',
         "scrClear()",
         "text_ttl_s",
+        '<select id="scr-font">',
+        '<option value="serif"',
+        '<option value="display"',
+        '<select id="scr-size">',
+        '<option value="medium"',
+        '<option value="xxl"',
+        '<option value="xxxl"',
+        'id="scr-bold"',
+        'id="scr-italic"',
+        'id="scr-color"',
+        'id="scr-ol-color"',
+        'id="scr-ol-w"',
+        "scrStyle()",
+        "scrStyleReset()",
     ):
         assert marker in html
     assert 'type="text" id="scr-theme"' not in html
@@ -309,3 +323,48 @@ def test_screen_audio_volume_controls_present():
     ):
         assert marker in html
     assert "scr-loud" not in html
+
+
+@pytest.mark.unit
+def test_screen_clear_stops_bed_and_syncs_playing():
+    """Clear resets the whole glass (visuals + bed stop); seed adopts live state.
+
+    Field report: music outlived every Clear, and the volume slider was
+    dead unless Play came from the same tab.
+    """
+    html = _bench_html()
+
+    def _slice(start, end):
+        return html[html.index(start) : html.index(end, html.index(start))]
+
+    clear_fn = _slice("async function scrClear(", "async function scrState(")
+    for marker in ("/api/testbench/screen/audio", 'action: "stop"', "scrPlaying = false"):
+        assert marker in clear_fn
+    seed_fn = _slice("async function seedScr(", "async function scrReset(")
+    for marker in ("/api/testbench/screen/state", "scrPlaying", 'audio === "play"'):
+        assert marker in seed_fn
+
+
+@pytest.mark.unit
+def test_ninja_exit_scene_present():
+    """The Ninja card offers a one-click scene exit (field report: stuck strobe)."""
+    html = _bench_html()
+    for marker in (
+        "ninjaExitScene()",
+        "exit_scene",
+        "Exit scene",
+    ):
+        assert marker in html
+    reset_fn = html[html.index("async function ninjaReset(") : html.index("function ninjaBrSync(")]
+    assert "exit_scene" in reset_fn
+
+
+@pytest.mark.unit
+def test_ninja_scene_guard_present():
+    """Set scene refuses steady-only models at click time (Mark I 400)."""
+    html = _bench_html()
+    for marker in (
+        "NINJA_SCENES_OK",
+        "does not play scenes",
+    ):
+        assert marker in html

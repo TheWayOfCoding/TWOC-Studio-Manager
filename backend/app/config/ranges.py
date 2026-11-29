@@ -129,7 +129,7 @@ def effective_ranges(effective_device):
             }
         return {"kind": "light", "values": values}
     if device_type == "screen":
-        from ..drivers.screen import ANIMATIONS, THEMES
+        from ..drivers.screen import ANIMATIONS, FONTS, SIZES, THEMES
 
         return {
             "kind": "screen",
@@ -140,6 +140,8 @@ def effective_ranges(effective_device):
                     "kind": "text", "max_len": 500,
                     "choices": list(ANIMATIONS), "strict": True,
                 },
+                "font": {"kind": "text", "choices": list(FONTS), "strict": True},
+                "size": {"kind": "text", "choices": list(SIZES), "strict": True},
             },
         }
     return {"kind": "generic", "values": {}}

@@ -816,6 +816,8 @@ def test_obs_bench_passthrough(monkeypatch):
             seen["host"] = host
 
         def apply(self, command):
+            if command.get("action") == "record-directory":
+                return DriverResult(ok=True, state={"recordDirectory": "C:/Vids"}, error=None)
             return DriverResult(ok=True, state={"echo": command}, error=None)
 
         def safe_stop(self):
@@ -828,7 +830,23 @@ def test_obs_bench_passthrough(monkeypatch):
     assert seen["host"] == "obs-pc"
     switch = client.post("/api/testbench/obs/switch", json={"host": "obs-pc", "scene": "Main"})
     assert switch.json()["state"] == {"echo": {"action": "switch", "scene": "Main"}}
-    assert seen.get("closed") == 2  # every request disconnects (no lingering sessions)
+    shot = client.post("/api/testbench/obs/screenshot",
+                       json={"host": "obs-pc", "source": "Main", "image_path": "C:/Shots/shot.png"})
+    assert shot.json()["state"] == {
+        "echo": {"action": "screenshot", "source": "Main", "imageFormat": "png",
+                 "imageFilePath": "C:/Shots/shot.png"}
+    }
+    assert shot.json()["path"] == "C:/Shots/shot.png"
+    default = client.post("/api/testbench/obs/screenshot", json={"host": "obs-pc", "source": "Main"})
+    default_path = default.json()["path"]
+    assert default_path.startswith("C:/Vids/screenshot-") and default_path.endswith(".png")
+    pull = client.post("/api/testbench/obs/screenshot",
+                       json={"host": "obs-pc", "source": "Main", "preview": True})
+    assert pull.json()["state"] == {
+        "echo": {"action": "screenshot-data", "source": "Main", "imageFormat": "png"}
+    }
+    assert pull.json()["path"] is None
+    assert seen.get("closed") == 5  # every request disconnects (no lingering sessions)
 
 
 @pytest.mark.unit
@@ -855,6 +873,28 @@ def test_orchestrator_direct_mock_pipeline():
     assert body["preset_candidate"]["label"] == "cozy interview"
     assert body["timings"]["provider_ms"] >= 0
     assert body["timings"]["total_ms"] >= body["timings"]["provider_ms"]
+
+
+@pytest.mark.unit
+def test_orchestrator_direct_reports_default_permissions():
+    response = client.post(
+        "/api/studios/example-studio/orchestrator/direct",
+        json={"prompt": "cozy interview", "targets": "lights"},
+    )
+    assert response.status_code == 200
+    assert response.json()["permissions"] == {"scenes": False, "full_power": False, "audio": False}
+    unlocked = client.post(
+        "/api/studios/example-studio/orchestrator/direct",
+        json={
+            "prompt": "cozy interview",
+            "targets": "lights",
+            "allow_scenes": True,
+            "ignore_caps": True,
+            "allow_audio": True,
+        },
+    )
+    assert unlocked.status_code == 200
+    assert unlocked.json()["permissions"] == {"scenes": True, "full_power": True, "audio": True}
 
 
 @pytest.mark.unit
@@ -1064,6 +1104,29 @@ def test_screen_push_and_kiosk_state():
 
 
 @pytest.mark.unit
+def test_screen_push_carries_text_style_to_kiosk_state():
+    """Bench pushes carry the caption pen through to the kiosk feed."""
+    push = client.post(
+        "/api/testbench/screen/push",
+        json={"screen": "bench-style", "text": "Styled",
+              "text_style": {"font": "mono", "size": "large", "bold": True,
+                             "color": "#ff0000", "outline": {"color": "#000000", "width": 1}}},
+    )
+    assert push.status_code == 200
+    assert push.json()["ok"] is True
+    assert push.json()["state"]["text_style"]["font"] == "mono"
+    kiosk = client.get("/api/screens/bench-style/state")
+    assert kiosk.json()["text_style"] == {"font": "mono", "size": "large", "bold": True,
+                                           "color": "#ff0000",
+                                           "outline": {"color": "#000000", "width": 1}}
+    bad = client.post(
+        "/api/testbench/screen/push",
+        json={"screen": "bench-style", "text_style": {"font": "nope"}},
+    )
+    assert bad.json()["ok"] is False
+
+
+@pytest.mark.unit
 def test_kasa_bench_passthrough(monkeypatch):
     """Bench Kasa routes pass hosts + creds to the driver (fake here, no LAN)."""
     seen = {}
@@ -1258,10 +1321,11 @@ def test_screen_bench_state():
 
 
 @pytest.mark.unit
-def test_screen_audio_volume_defaults_gentle():
+def test_screen_audio_volume_defaults_full():
+    """Omitted API volume falls back to 100 (pages seed from the default set)."""
     audio = client.post("/api/testbench/screen/audio", json={"screen": "bench-vol", "action": "play"})
     assert audio.status_code == 200
-    assert audio.json()["state"]["volume"] == 10
+    assert audio.json()["state"]["volume"] == 100
 
 
 @pytest.mark.unit
@@ -1788,6 +1852,91 @@ def test_obs_stream_guarded(monkeypatch):
     assert started.json()["state"] == {"streaming": True}
 
 
+@pytest.mark.unit
+def test_obs_screenshot_saves_to_obs_folder_by_default(monkeypatch):
+    """Blank source hits the program scene; blank path uses OBS's own folder."""
+    from app.api import obs as obs_api
+    from app.drivers.base import DriverResult
+
+    class StubObsModule:
+        def __init__(self):
+            self.saved, self.pulled = [], []
+
+        def list_scenes(self):
+            return DriverResult(
+                ok=True,
+                state={"scenes": [{"sceneName": "Main"}], "currentProgramSceneName": "Main"},
+            )
+
+        def record_directory(self):
+            return DriverResult(ok=True, state={"recordDirectory": "C:/Vids"})
+
+        def screenshot_source(self, source, image_format="png", file_path=None,
+                              width=None, height=None, quality=None):
+            self.saved.append((source, image_format, file_path))
+            return DriverResult(ok=True, state={})
+
+        def screenshot_data_source(self, source, image_format="png",
+                                   width=None, height=None, quality=None):
+            self.pulled.append((source, image_format, width))
+            return DriverResult(ok=True, state={"imageData": "data:image/png;base64,FAKE"})
+
+        def close(self):
+            pass
+
+    stub = StubObsModule()
+    monkeypatch.setattr(obs_api, "_studio_obs", lambda root, studio: (stub, None))
+    base = "/api/studios/example-studio/obs/screenshot"
+    default = client.post(base, json={})
+    assert default.status_code == 200
+    assert default.json()["source"] == "Main"
+    assert default.json()["ok"] is True
+    default_path = default.json()["path"]
+    assert default_path.startswith("C:/Vids/screenshot-") and default_path.endswith(".png")
+    assert stub.saved == [("Main", "png", default_path)]
+    named = client.post(base, json={"source": "BRB", "image_path": "C:/Shots/b.png"})
+    assert named.json()["source"] == "BRB"
+    assert named.json()["path"] == "C:/Shots/b.png"
+    assert stub.saved[-1] == ("BRB", "png", "C:/Shots/b.png")
+    pull = client.post(base, json={"preview": True, "image_width": 640})
+    assert pull.status_code == 200
+    assert pull.json()["source"] == "Main"
+    assert pull.json()["path"] is None
+    assert pull.json()["state"] == {"imageData": "data:image/png;base64,FAKE"}
+    assert stub.pulled == [("Main", "png", 640)]
+    monkeypatch.setattr(obs_api, "_studio_obs", lambda root, studio: None)
+    assert client.post(base, json={}).status_code == 422
+    nope = client.post("/api/studios/nope/obs/screenshot", json={})
+    assert nope.status_code == 404
+
+
+@pytest.mark.unit
+def test_obs_screenshot_missing_record_directory_is_honest(monkeypatch):
+    """OBS with no record directory fails the save without raising."""
+    from app.api import obs as obs_api
+    from app.drivers.base import DriverResult
+
+    class StubObsModule:
+        def list_scenes(self):
+            return DriverResult(
+                ok=True,
+                state={"scenes": [{"sceneName": "Main"}], "currentProgramSceneName": "Main"},
+            )
+
+        def record_directory(self):
+            return DriverResult(ok=False, state={}, error="socket dead")
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(obs_api, "_studio_obs", lambda root, studio: (StubObsModule(), None))
+    body = client.post("/api/studios/example-studio/obs/screenshot", json={}).json()
+    assert body["ok"] is False
+    assert body["source"] == "Main"
+    assert body["path"] is None
+    assert body["error"] == "socket dead"
+
+
 @contextmanager
 def _clean_boot_state():
     """Isolate boot-job tests from the app-global job store."""
@@ -2069,12 +2218,17 @@ def test_obs_bench_maps_faults(monkeypatch):
     stream = client.post("/api/testbench/obs/stream",
                          json={"host": "x", "action": "start", "confirmed": True})
     assert stream.status_code == 502
+    shot = client.post("/api/testbench/obs/screenshot",
+                      json={"host": "x", "source": "M", "image_path": "C:/Shots/shot.png"})
+    assert shot.status_code == 502
 
     def bad_request(body):
         raise ObsModuleError("no such scene")
 
     monkeypatch.setattr(obs_api, "_module", bad_request)
     assert client.post("/api/testbench/obs/switch", json={"host": "x", "scene": "M"}).status_code == 422
+    assert client.post("/api/testbench/obs/screenshot",
+                       json={"host": "x", "source": "M", "image_path": "C:/Shots/shot.png"}).status_code == 422
 
 
 @pytest.mark.unit
@@ -2093,6 +2247,15 @@ def test_obs_studio_maps_faults(monkeypatch):
         def set_streaming(self, *args, **kwargs):
             raise RuntimeError("socket dead")
 
+        def record_directory(self, *args, **kwargs):
+            raise RuntimeError("socket dead")
+
+        def screenshot_source(self, *args, **kwargs):
+            raise RuntimeError("socket dead")
+
+        def screenshot_data_source(self, *args, **kwargs):
+            raise RuntimeError("socket dead")
+
         def close(self):
             pass
 
@@ -2101,6 +2264,10 @@ def test_obs_studio_maps_faults(monkeypatch):
     assert client.post(f"{base}/switch", json={"scene": "M"}).status_code == 502
     assert client.post(f"{base}/collection", json={"collection": "C"}).status_code == 502
     assert client.post(f"{base}/stream", json={"action": "start", "confirmed": True}).status_code == 502
+    assert client.post(f"{base}/screenshot",
+                       json={"source": "M", "image_path": "C:/Shots/shot.png"}).status_code == 502
+    assert client.post(f"{base}/screenshot", json={"source": "M"}).status_code == 502
+    assert client.post(f"{base}/screenshot", json={"source": "M", "preview": True}).status_code == 502
 
     class BadRequest:
         def switch_scene(self, *args, **kwargs):
@@ -2112,6 +2279,15 @@ def test_obs_studio_maps_faults(monkeypatch):
         def set_streaming(self, *args, **kwargs):
             raise ObsModuleError("bad action")
 
+        def record_directory(self, *args, **kwargs):
+            raise ObsModuleError("no record directory")
+
+        def screenshot_source(self, *args, **kwargs):
+            raise ObsModuleError("no such source")
+
+        def screenshot_data_source(self, *args, **kwargs):
+            raise ObsModuleError("no such source")
+
         def close(self):
             pass
 
@@ -2119,6 +2295,10 @@ def test_obs_studio_maps_faults(monkeypatch):
     assert client.post(f"{base}/switch", json={"scene": "M"}).status_code == 422
     assert client.post(f"{base}/collection", json={"collection": "C"}).status_code == 422
     assert client.post(f"{base}/stream", json={"action": "start", "confirmed": True}).status_code == 422
+    assert client.post(f"{base}/screenshot",
+                       json={"source": "M", "image_path": "C:/Shots/shot.png"}).status_code == 422
+    assert client.post(f"{base}/screenshot", json={"source": "M"}).status_code == 422
+    assert client.post(f"{base}/screenshot", json={"source": "M", "preview": True}).status_code == 422
 
 
 @pytest.mark.unit

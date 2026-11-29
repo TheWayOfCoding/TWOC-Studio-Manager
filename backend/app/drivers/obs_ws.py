@@ -48,7 +48,9 @@ class ObsWsDriver(Driver):
         return {
             "family": "obs",
             "transport": "websocket-v5",
-            "actions": ["state", "scenes", "switch", "stream", "stream-status"],
+            "actions": ["state", "scenes", "switch", "stream", "stream-status",
+                        "collections", "collection", "screenshot", "screenshot-data",
+                        "record-directory"],
             "guards": ["stream start/stop need explicit confirmation"],
         }
 
@@ -96,6 +98,30 @@ class ObsWsDriver(Driver):
                     return DriverResult(ok=False, error="collection needs a collection name")
                 client.call("SetCurrentSceneCollection", {"sceneCollectionName": name})
                 return DriverResult(ok=True, state={"collection": name})
+            if action == "screenshot":
+                source = command.get("source")
+                if not source:
+                    return DriverResult(ok=False, error="screenshot needs a source name")
+                path = command.get("imageFilePath")
+                if not path:
+                    return DriverResult(ok=False, error="screenshot needs a file path on the OBS machine")
+                data = {"sourceName": source, "imageFormat": command.get("imageFormat", "png"),
+                        "imageFilePath": path}
+                for key in ("imageWidth", "imageHeight", "imageCompressionQuality"):
+                    if command.get(key) is not None:
+                        data[key] = command[key]
+                return DriverResult(ok=True, state=client.call("SaveSourceScreenshot", data))
+            if action == "screenshot-data":
+                source = command.get("source")
+                if not source:
+                    return DriverResult(ok=False, error="screenshot needs a source name")
+                data = {"sourceName": source, "imageFormat": command.get("imageFormat", "png")}
+                for key in ("imageWidth", "imageHeight", "imageCompressionQuality"):
+                    if command.get(key) is not None:
+                        data[key] = command[key]
+                return DriverResult(ok=True, state=client.call("GetSourceScreenshot", data))
+            if action == "record-directory":
+                return DriverResult(ok=True, state=client.call("GetRecordDirectory", {}))
             return DriverResult(ok=False, error=f"unknown obs action: {action}")
         except Exception as exc:  # noqa: BLE001 - drivers report, never raise
             return DriverResult(ok=False, error=str(exc))

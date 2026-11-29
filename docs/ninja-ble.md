@@ -77,6 +77,14 @@ fields carry the current look:
 7=Flame 8=CCT LOOP 9=TV
 ```
 
+The app's RGB tab (CH:3-C screenshot, Nov 2026) repeats those ten,
+then six more — Fire work1, Fire work2, Fire work3, Police,
+Ambulance, Fire truck — assumed sequential as 10-15 from tab order.
+Those six indices are NOT capture-verified: confirm each against the
+app (bench Set scene by number, eyeball the fixture) before trusting
+them. The fixed-daylight Ninja 20 plays the CCT ten; some RGB-tab
+scenes also drive it (brightness patterns, no color to show).
+
 Mode detect: CCT/100 below 25 is unrepresentable, so `CC < 25` means
 a scene is active. Entering the CCT screen re-broadcasts the steady
 look (scene exit). Scene strobes are intense even at low power; keep
@@ -96,7 +104,9 @@ real fixture. No separate power byte observed.
   (stuck-in-TV proved it); CCT bytes ignored as expected.
 - Ninja 400 (B, bi-color): brightness ✓, CCT ✓ (3000→7000 flip seen),
   per-group power inferred (same bytes as A; B switch taps missed).
-- Ninja 20 (C, fixed daylight): brightness ✓; CCT sent, ignored.
+  Mark I plays NO FX scenes (paper manual + Weeylite app, Nov 2026).
+- Ninja 20 (C, fixed daylight): brightness ✓; CCT sent, ignored; all
+  ten CCT-tab scenes shown in the app, RGB-tab scenes partially work.
 - Cross-talk: none observed — each broadcast moved only its addressed
   group (A/B/C independence witnessed live).
 

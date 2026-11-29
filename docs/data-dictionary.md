@@ -127,7 +127,8 @@ Control inputs and one-click reset.
 
 Device value shapes by family: lights take the preset look keys above;
 IR strips take `power` + `color` (saved code label); screens take `theme` +
-`text` + `animation` (each ≤ 500 chars); other controllable types take flat
+`text` + `animation` (each ≤ 500 chars) + `text_style` (`{font, size, bold,
+italic, color, outline}` caption pen); other controllable types take flat
 text/number/bool values.
 
 ## modalities.json (optional object, one per studio)

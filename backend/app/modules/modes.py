@@ -10,7 +10,10 @@ dwell seconds per step: a mode/preset default with per-light overrides and
 an apply-time override that wins over both. Orchestrator (custom) plans
 additionally clamp intensity to each fixture's configured orchCap,
 reporting every clamp, and refuse scene selects; confirmed shows opt out
-of both (orch_caps=False, allow_scenes=True). Multi-key steps ride one
+of both (orch_caps=False, allow_scenes=True), the dashboard's AI
+permission checkboxes opt the orchestrator out per direct, and presets
+containing scenes (explicit save + apply clicks) always allow them.
+Multi-key steps ride one
 driver batch when the driver offers apply_many, so a step lands as one
 beat instead of smeared frames.
 """
@@ -19,7 +22,8 @@ import time
 
 from ..core.safety import SafetyViolation
 from ..drivers.base import DriverResult
-from ..drivers.ninja_ble import NinjaError, address_byte
+from ..drivers.gvm_ble import GVM_SCENE_NAMES, MAX_SCENE as GVM_MAX_SCENE
+from ..drivers.ninja_ble import NinjaError, address_byte, scene_index as ninja_scene_index
 from .base import Module
 from .gvm import plan_gvm_writes
 from .ir import STRIP_FIXED_COLORS, nearest_strip_color
@@ -58,8 +62,9 @@ GVM_TRANSLATE = {
 GVM_KEY_ORDER = ("page", "power", "brightness", "cct", "hue", "saturation", "scene")
 
 # Ninja steady looks: generic keys to broadcast-look keys. Scenes pass
-# through only for confirmed shows (modes/presets/AI refuse them above);
-# gm/preset stay bench-only (no generic key names them).
+# through for confirmed shows, scene-bearing presets, and AI directs with
+# the scenes permission (plain modes/AI refuse them above); gm/preset stay
+# bench-only (no generic key names them).
 NINJA_TRANSLATE = {
     "power": "power",
     "intensity": "brightness",
@@ -70,6 +75,33 @@ NINJA_TRANSLATE = {
 # Power/brightness first so a pristine cache (brightness unknown since hub
 # start) accepts the step even on drivers without batching.
 NINJA_KEY_ORDER = ("power", "brightness", "cct", "scene")
+
+
+def lights_have_scenes(lights):
+    """True when any light command names a scene key (explicit-click artifacts)."""
+    if not isinstance(lights, dict):
+        return False
+    return any(isinstance(command, dict) and "scene" in command for command in lights.values())
+
+
+def device_plays_scenes(registry, device_id):
+    """True when the fixture itself can play animated scenes.
+
+    GVM panels always can (driver scenes 1-18, capture-verified); Ninja
+    models can when their profile lists FX effects beyond steady (the
+    Mark I 400 plays none); every other family cannot.
+    """
+    device = registry.get_device(device_id)
+    family = effective_family(device)
+    if family == "gvm":
+        return True
+    if family != "ninja":
+        return False
+    merged = registry.effective_device(device_id)
+    return any(
+        isinstance(entry, dict) and entry.get("name") != "steady"
+        for entry in merged.get("effects") or []
+    )
 
 
 class ModesError(Exception):
@@ -161,7 +193,7 @@ class ModesModule(Module):
 
     def plan_custom(
         self, plan_id, content, kind="custom", fade_s=None, orch_caps=True, allow_scenes=False,
-        include_manual=False,
+        cap_ceiling=True, include_manual=False,
     ):
         """Validate ad-hoc mode-like content (orchestrator directives). Same rules as modes."""
         if not isinstance(content, dict):
@@ -185,7 +217,7 @@ class ModesModule(Module):
             ),
             "lights": self._plan_lights(
                 content.get("lights") or {}, default_dwell, orch_caps, fade_lock,
-                allow_scenes=allow_scenes,
+                allow_scenes=allow_scenes, cap_ceiling=cap_ceiling,
             ),
             "obs": {"scene": content.get("obsScene")},
             "screens": {"screens": content.get("screen") or {}},
@@ -198,12 +230,12 @@ class ModesModule(Module):
         return self._execute(plan, sleep or time.sleep, delay, include_manual=include_manual)
 
     def apply_custom(self, plan_id, content, sleep=None, fade_s=None, power_delay_s=None,
-                     orch_caps=True, allow_scenes=False, include_manual=False):
+                     orch_caps=True, allow_scenes=False, cap_ceiling=True, include_manual=False):
         """Plan, then apply ad-hoc mode-like content. Returns the result."""
         delay = _check_power_delay(power_delay_s) if power_delay_s is not None else 0
         plan = self.plan_custom(
             plan_id, content, fade_s=fade_s, orch_caps=orch_caps, allow_scenes=allow_scenes,
-            include_manual=include_manual,
+            cap_ceiling=cap_ceiling, include_manual=include_manual,
         )
         return self._execute(plan, sleep or time.sleep, delay, include_manual=include_manual)
 
@@ -223,7 +255,10 @@ class ModesModule(Module):
             "auto_collection": None,
             "toggles": {},
             "power": {"plans": [], "skipped": [], "protected": []},
-            "lights": self._plan_lights(preset.get("lights") or {}, default_dwell, False, fade_lock),
+            "lights": self._plan_lights(
+                preset.get("lights") or {}, default_dwell, False, fade_lock,
+                allow_scenes=lights_have_scenes(preset.get("lights") or {}),
+            ),
             "obs": {"scene": None},
             "screens": {"screens": preset.get("screen") or {}},
             "preset_power_note": "presets don't change power",
@@ -289,7 +324,8 @@ class ModesModule(Module):
                 skipped.append({"target": group, "reason": f"group {group}: {exc}"})
         return {"plans": planned, "skipped": skipped, "protected": protected}
 
-    def _plan_lights(self, lights, default_dwell=0, orch_caps=False, fade_lock=None, allow_scenes=False):
+    def _plan_lights(self, lights, default_dwell=0, orch_caps=False, fade_lock=None, allow_scenes=False,
+                     cap_ceiling=True):
         if not isinstance(lights, dict):
             raise ModesError("lights must be an object of device_id to command")
         devices, skipped, capped = [], [], []
@@ -310,7 +346,7 @@ class ModesModule(Module):
                     f"refusing scene {command['scene']} on {device_id} via automation (bench-only)"
                 )
             if orch_caps:
-                self._clamp_orch_cap(device_id, device, command, capped)
+                self._clamp_orch_cap(device_id, device, command, capped, cap_ceiling=cap_ceiling)
             if not device.get("controllable", True):
                 skipped.append({"target": device_id, "reason": f"{device_id} is not controllable"})
                 continue
@@ -318,6 +354,8 @@ class ModesModule(Module):
             if family is None:
                 skipped.append({"target": device_id, "reason": f"{device_id} names no driver family"})
                 continue
+            if device.get("type") == "light" and "scene" in command and allow_scenes:
+                self._check_scene_value(device_id, family, command)
             if device.get("type") == "light":
                 self._check_light_ranges(device_id, command)
             kept, key_skips = self._check_light_caps(device_id, command)
@@ -356,16 +394,56 @@ class ModesModule(Module):
             devices.append({"device": device_id, "commands": translated, "dwell_s": dwell})
         return {"devices": devices, "skipped": skipped, "capped": capped}
 
-    def _clamp_orch_cap(self, device_id, device, command, capped):
+    def _check_scene_value(self, device_id, family, command):
+        """Validate an allowed scene select (fail fast, before anything moves).
+
+        GVM scenes are ints 1-18 (verified names like "candle" normalize to
+        their number); Ninja scenes are 0-15 or a vendor scene name. Other
+        families keep their existing behavior (translators skip scene keys
+        they cannot honor, mock passes them to its driver). Model-shaped
+        values normalize first: integral floats drop to int, and strings
+        shed a "scene" prefix, surrounding space, and numeric quoting, so
+        "1", "scene 3", and 3.0 all land as ints.
+        """
+        if family == "ninja" and not device_plays_scenes(self.registry, device_id):
+            return  # translator reports the skip; nothing to validate
+        value = command["scene"]
+        if isinstance(value, float) and value.is_integer():
+            command["scene"] = value = int(value)
+        if isinstance(value, str):
+            text = value.strip().lower()
+            if text.startswith("scene"):
+                text = text[len("scene"):].strip()
+            command["scene"] = value = int(text) if text.isdigit() else text
+        if family == "gvm":
+            if isinstance(value, str):
+                mapped = GVM_SCENE_NAMES.get(value.strip().lower())
+                if mapped is None:
+                    raise ModesError(
+                        f"lights[{device_id}].scene: unknown GVM scene {value!r} "
+                        f"(want 1-{GVM_MAX_SCENE} or a verified name)"
+                    )
+                command["scene"] = value = mapped
+            if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= GVM_MAX_SCENE:
+                raise ModesError(f"lights[{device_id}].scene must be an int 1-{GVM_MAX_SCENE}: {value!r}")
+        elif family == "ninja":
+            try:
+                ninja_scene_index(value)
+            except NinjaError as exc:
+                raise ModesError(f"lights[{device_id}].scene: {exc}") from exc
+
+    def _clamp_orch_cap(self, device_id, device, command, capped, cap_ceiling=True):
         """Clamp orchestrator asks to orchCap, profile ranges, and panel steps.
 
         Records every clamp. Orchestrator output is advisory: near-misses
         land on the nearest legal value and say so, instead of failing the
         whole look (user-authored modes and presets keep the strict gate).
         The legacy aiCap field is still honored where orchCap is absent.
+        cap_ceiling=False lifts only the orchCap intensity ceiling (the
+        dashboard's full-power permission); range and step clamps stay.
         """
         cap = (device.get("orchCap") or device.get("aiCap") or {}).get("intensity")
-        if cap is not None:
+        if cap is not None and cap_ceiling:
             if isinstance(cap, bool) or not isinstance(cap, (int, float)) or not 0 <= cap <= 100:
                 raise ModesError(f"{device_id}.orchCap.intensity must be 0..100: {cap!r}")
             value = command.get("intensity")
@@ -472,6 +550,11 @@ class ModesModule(Module):
         fixed_kelvin = spec.get("colorTempK")
         translated = []
         for key in kept:
+            if key == "scene" and not device_plays_scenes(self.registry, device_id):
+                skipped.append(
+                    {"target": f"{device_id}.scene", "reason": f"{device_id} does not play scenes"}
+                )
+                continue
             if key not in NINJA_TRANSLATE:
                 skipped.append(
                     {"target": f"{device_id}.{key}", "reason": f"ninja does not support {key}"}
@@ -484,6 +567,9 @@ class ModesModule(Module):
                 )
                 continue
             translated.append((NINJA_TRANSLATE[key], kept[key]))
+        if "scene" not in kept and any(key in kept for key in ("power", "intensity", "cct")):
+            # Automation looks are complete states: a steady look exits scene mode.
+            translated.append(("scene", None))
         translated.sort(key=lambda pair: NINJA_KEY_ORDER.index(pair[0]))
         return translated
 
