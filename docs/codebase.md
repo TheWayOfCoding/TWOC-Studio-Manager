@@ -12,9 +12,10 @@ change must honor.
   bench routers first, generic `/{driver_id}` mock routes last.
 - `backend/app/core/` — logging (configure-first), safety gates.
 - `backend/app/config/` — loader + schemas + ranges resolver.
-  `profiles/` (shared fixture specs), `studios/` (tracked fictional
-  examples), `studios.local/` (real studios, git-ignored). Loader
-  merges both roots; duplicate studio ids are an error. Ranges
+  `config/profiles/` (shared fixture specs), `config/studios/`
+  (tracked fictional examples), `config/studios.local/` (real
+  studios, git-ignored). Loader merges both roots; duplicate studio
+  ids are an error. Ranges
   (`ranges.py`, served at `GET /api/studios/<id>/ranges`) merge profile
   spec + capabilities into the one effective span set every slider and
   the defaults gate read.
@@ -36,7 +37,8 @@ change must honor.
   (`obs.html`), shared design system (`hub.css`).
 - `backend/app/config/ordering.py` — per-studio custom list order
   (`ordering.json` id arrays, loaded once, atomically saved; see
-  `config/README.md`). Registry id lists honor it everywhere.
+  `config/README.md`). Registry id lists honor it everywhere ordering
+  applies (default sets stay alphabetical).
 - `backend/requirements*.txt` — runtime vs dev (+pytest, httpx) deps.
 - `pyproject.toml` — the ruff lint gate (`ruff check backend tools tests`).
 - `tools/` — bootstraps, deploy scripts (`deploy-win.ps1` for the
@@ -71,7 +73,8 @@ change must honor.
 - Gentle range: brightness past nominal 10% needs `allow_bright`
   (bench API + per-row UI tick). Automated tests stay dim.
 - Photo-risk: scenes are `intense` until verified gentle by eye;
-  `allow_intense` + UI confirm required (see module `describe()`).
+  bench scene buttons pass `allow_intense` directly while show runs
+  gate on the confirm checkbox (see module `describe()`).
 - Stream-safe output: never echo BLE addresses, credentials, keys,
   or personal paths. GVM-style `_scrub()` helpers swap echoes for
   configured names.
@@ -97,7 +100,7 @@ change must honor.
 - `tools/deploy-win.ps1 -TargetHost <hub>` ships tracked files +
   wanted untracked + `studios.local` (never design notes), zips over
   SCP, restarts the `StudioHub` task, health-checks. Guard first:
-  compile check, SSH check, per-file `studios.local` hash compare
+  SSH check, per-file `studios.local` hash compare
   (same path + different bytes aborts unless `-Force`), hub-side
   timestamped backup (keeps 5). Resolve divergence with
   `tools/pull-hub-config.ps1` (review, then `-Apply`).

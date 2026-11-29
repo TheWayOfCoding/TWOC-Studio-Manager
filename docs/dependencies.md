@@ -66,7 +66,8 @@ workstation needs no project package installed).
 | Windows Task Scheduler (`schtasks`) | hub | `StudioHub` service, watchdog, one-shot restart/shutdown helpers, kiosk logon. |
 | OpenSSH server + `scp`/`ssh` | hub + dev PC | passwordless deploys (`tools/deploy-win.ps1`). |
 | `curl.exe` | hub + dev PC | all health probes (Framework TLS cannot handshake the hub's OpenSSL 3). |
-| PowerShell 5.1 | hub + dev PC | bootstrap, deploy, TLS (`hub-tls.ps1`), watchdog, icons. |
+| PowerShell 5.1 | hub + dev PC | bootstrap, TLS (`hub-tls.ps1`), watchdog, icons. |
+| PowerShell 7 (`pwsh`) | dev PC | deploy (`tools/deploy-win.ps1` requires it). |
 | `shutdown.exe` | hub + workstation | hub full power-down; listener DTMF shutdown (abort with `shutdown /a`). |
 | Python 3.14 | hub + dev PC | service and suite runtime. |
 
@@ -79,7 +80,7 @@ workstation needs no project package installed).
 | httpx | >=0.27 | FastAPI TestClient transport. |
 | ruff | >=0.6 | lint gate, config in `pyproject.toml` (`ruff check backend tools tests`). |
 | Edge headless | system browser | page-script gate (`--dump-dom` + console-error grep, no JS build step anywhere; replaces the retired `node --check`). |
-| git | — | the public remote is the only backup (Pi hardware dead, `pi` remote retired — push `origin` only). |
+| git | — | the public remote is the only backup (Pi hardware dead, `pi` remote retired — push `origin` only; the `pi` entry may linger in older clones, do not use it). |
 
 ## Reverse-engineering kit (one-off, per protocol)
 

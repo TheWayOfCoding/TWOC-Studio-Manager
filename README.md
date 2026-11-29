@@ -2,7 +2,7 @@
 
 One-click studio director for content creators: zone power, lights, OBS scenes,
 and backdrop screens driven from one LAN web UI, with an orchestrator lighting layer on top.
-Runs on a Raspberry Pi or a Windows Hub host; developed on a PC and deployed over the LAN.
+Runs on a Windows Hub host; developed on a PC and deployed over the LAN.
 
 **Status:** Live on the Windows Hub host, demo-ready: every light family
 drives through bench, modes, modalities, and the orchestrator; OBS scene
@@ -133,7 +133,8 @@ uses plain HTTP on 8001.
 
 ## Deploy (Pi) — RETIRED
 
-The Pi hardware is dead and the `pi` git remote is retired; the Windows
+The Pi hardware is dead and the `pi` git remote is retired (its entry
+may linger in older clones — do not use it); the Windows
 Hub host above is the only deploy target and the public git remote is the
 only backup. The Pi files (`tools/pi-bootstrap.sh`,
 `tools/studio-hub.service`, `tools/deploy.ps1`) stay in the tree for
@@ -142,7 +143,7 @@ reference only — do not `git push pi`.
 ## Layout
 
 - `backend/app/` — FastAPI service: `core/`, `config/`, `registry/`, `drivers/`,
-  `modules/`, `api/`, `static/`
+  `modules/`, `orchestrator/`, `api/`, `static/`
 - `config/` — JSON schemas live with the loader; `profiles/` + example studio here,
   real studios in git-ignored `config/studios.local/`
 - `tests/` — `unit/`, `regression/` (golden), `hardware/` (real hardware, `STUDIO_HW=1`)

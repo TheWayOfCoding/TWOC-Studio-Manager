@@ -50,8 +50,9 @@ in), where user `pi` must be in the `dialout` group (`groups pi`; add with
   means the payload was not understood.
 - So capture = record the 3 bytes per button; replay = prefix with `A1 F1`.
 
-Assumption to verify live: the Bytech remote speaks NEC (most LED-strip remotes
-do). If button presses yield no bytes, that assumption is suspect #1.
+Confirmed live: the Bytech remote speaks NEC (all 24 buttons captured —
+see `docs/ir-capture.md`). If button presses yield no bytes, suspect aim,
+batteries, or wiring before the protocol.
 
 ## Bring-up (hands-on session)
 

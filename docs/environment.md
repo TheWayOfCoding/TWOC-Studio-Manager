@@ -13,8 +13,9 @@ full package/driver/tool inventory, see `docs/dependencies.md`.
   registers tasks, starts the hub.
 - Python deps (`backend/requirements.txt`, pip into `.venv`):
   fastapi, uvicorn, jsonschema, python-kasa, pyserial, bleak,
-  websocket-client, sounddevice (PC-link tone playback), cryptography
-  (OBS password encryption), and winsdk
+  websocket-client, sounddevice (PC-link tone playback), numpy
+  (sounddevice sample buffers), cryptography (OBS password
+  encryption), and winsdk
   (Windows-only marker — Pi installs skip it). Deploy ships code, not
   deps: after a requirements change, run pip install on the hub once.
 - Bluetooth: a BLE-capable radio with the `bthserv` service running
@@ -85,6 +86,7 @@ full package/driver/tool inventory, see `docs/dependencies.md`.
 - Raspberry Pi service files (`tools/pi-bootstrap.sh`,
   `tools/studio-hub.service`, `tools/deploy.ps1`) still exist from
   before the hub migrated to Windows. The Pi hardware is dead and its
-  git remote is retired — reference only, never a deploy target.
+  git remote is retired (its entry may linger in older clones — do not
+  use it) — reference only, never a deploy target.
 - Edge `--kiosk` was the earlier kiosk path; the hub runs the Tauri
   shell today (see the kiosk bullet above).

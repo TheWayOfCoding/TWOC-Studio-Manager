@@ -99,12 +99,14 @@ config/
     <id>/presets.json          presets (object)
     <id>/defaults.json         default sets (optional object)
     <id>/modalities.json       modalities (optional object)
-    <id>/shows.json            shows (optional object)
+    <id>/shows.json            shows (optional object, local-only)
     <id>/ordering.json         display order (optional object)
     <id>/ir-codes/*.json       captured IR labels per strip
 ```
 
 Both studio roots load; a studio id may exist in only one.
+`defaults.json`, `modalities.json`, and `ordering.json` load from
+whichever root holds the studio — only `shows.json` is local-only.
 
 ## 5. Value ranges: single source of truth
 

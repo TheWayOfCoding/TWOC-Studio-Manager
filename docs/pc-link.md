@@ -11,7 +11,7 @@ framing. Nothing listens on the network on the main PC either way.
 | Cable | From | To | Carries |
 |---|---|---|---|
 | A (required) | hub line-out (or USB dongle) | main-PC mic-in (front panel) | ping, obs |
-| B (optional) | main-PC line-out (rear) | hub mic-in (Line In) | ack, obs_ready, obs_fail |
+| B (optional) | main-PC front headphone-out | hub mic-in (Line In) | ack, obs_ready, obs_fail |
 
 Keep the link jacks off the show-audio path: tones sharing a wire with
 the audio bed get jammed (framing prevents false fires, not jamming),
@@ -90,14 +90,14 @@ never fires twice. `--calibrate` is a live level/decode meter (no actions),
 OBS websocket with a stdlib HTTP Upgrade handshake (no password needed —
 readiness is proven at the HTTP layer, pre-auth) and reports `obs_ready`
 or `obs_fail` down the ack path (or logs it when no ack device is set).
-Top-level `obs_watch` sets host/port/timeout/poll (defaults 127.0.0.1 /
+Top-level `obs_watch` sets host/port/timeout_s/poll_s (defaults 127.0.0.1 /
 4455 / 45s / 2s).
 
 `tools/pc-link/send.py` is the one-shot reverse sender (hand tests, acks
 without the listener): `--list-devices` names outputs, `--command ack`
 sends one burst, `--test-tone` plays the 1 kHz calibration tone. Both
-scripts are frozen-build safe (a compiled exe reads `local.json` next to
-itself and imports the bundled protocol module).
+scripts are frozen-build safe (a compiled listener exe reads `local.json`
+next to itself; both import the bundled protocol module).
 
 Setup checklist (jack separation, gain, ground loops, WoL target config)
 lives in `tools/pc-link/README.md`.

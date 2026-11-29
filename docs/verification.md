@@ -21,7 +21,7 @@ Plus a headless page-script check per touched page (node is gone from
 the dev box, so Edge headless is the JS gate): serve locally, then
 
 ```powershell
-& 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe' --headless=new --disable-gpu --no-sandbox --virtual-time-budget=8000 --enable-logging=stderr --dump-dom http://127.0.0.1:8123/<page> | Select-String 'Uncaught|SyntaxError'
+& 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe' --headless=new --disable-gpu --no-sandbox --virtual-time-budget=8000 --enable-logging=stderr --dump-dom http://127.0.0.1:8000/<page> | Select-String 'Uncaught|SyntaxError'
 ```
 
 which must print no console errors. Never interact with live plugs
@@ -99,7 +99,7 @@ Per-family checklists:
 - **IR strip:** bench raw-send + eyeball; color names follow the
   canonical calibration labels, not the remote's printing.
 - **Screens/kiosk:** re-push theme/text after restarts; confirm
-  audio audibly (tone track is the check signal); double-ESC exit
+  audio audibly (the piano track is the check signal); double-ESC exit
   must work from the glass.
 - **PC-link:** loop test first (`ping` → `ack`, `confirmed:true`);
   exact full WASAPI endpoint names on Windows (no MME substring

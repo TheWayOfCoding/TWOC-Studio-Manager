@@ -114,7 +114,9 @@ paste it into this file, never into chat); `/api/link/wol` wakes it without
 opening anything on that machine. `audio_out` matches a hub output by name
 substring (see `/api/link/devices`); `audio_in` matches a hub input for the
 reverse ack wire (see `/api/link/inputs`). Per-request `device` /
-`listen_device` override both. Neither value is ever echoed in responses.
+`listen_device` override both. Only `wol_mac` is never echoed (config reads
+return `wol_configured` instead); per-request `device`/`listen_device`
+aren't echoed either.
 
 ## shows.json (per studio in studios.local/)
 
@@ -157,7 +159,8 @@ Light values use preset vocabulary (`power`, `intensity`, `cct`,
 `hue`, `saturation`, `page`, `transport`); IR strips take `power` +
 `color`; screens take `theme` + `text` + `animation` + `text_style`
 (theme/animation/font/size options served from the screen driver);
-other controllable types take flat values. `page` is GVM-panel-only; `transport` (`ble`/`dmx`) saves
+other controllable types take flat values. `page` resolves for GVM panels
+(and mock panels); `transport` (`ble`/`dmx`) saves
 only on dual-address fixtures and reset applies it first, routing the
 look through the picked interface. Numeric spans come from each
 fixture's profile spec via the shared ranges resolver

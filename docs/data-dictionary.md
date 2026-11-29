@@ -93,7 +93,7 @@ no profile).
 | obsScene | string/null | no | Soft→OBS | Must match the OBS collection exactly. |
 | obsCollection | string | no | Soft→OBS | Collection to cut to. |
 | autoStartObs | bool | no | — | Boot the PC first, then cut scene. |
-| toggles | object | no | — | Dashboard toggle states (`backCamera`). |
+| toggles | object | no | — | Opaque toggle states carried through plans; no consumer yet. |
 | fade_s | number | no | — | Default dwell seconds per light step. |
 
 ## presets.json (object, one per studio)
@@ -109,9 +109,10 @@ presets never touch power or OBS.
 | fade_s | number | no | — | Default dwell for the apply. |
 
 Light look keys: `power` (`on`/`off`), `intensity` 0..100, `cct` Kelvin,
-`hue` 0..360, `saturation` 0..100, `page` (`cct`/`hsi`). Spans clamp to the
-profile via the ranges resolver; scenes are bench-only (automation refuses
-them without an explicit show confirmation).
+`hue` 0..360, `saturation` 0..100, `page` (`cct`/`hsi`). Out-of-range values
+are rejected naming the profile span; only orchestrator asks clamp. Scenes
+need explicit confirmation per surface (bench `allow_intense`, preset save,
+show/modality confirm, orchestrator scenes checkbox).
 
 ## defaults.json (optional object, one per studio)
 
