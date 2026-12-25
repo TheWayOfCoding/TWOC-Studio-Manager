@@ -139,7 +139,8 @@ def test_animation_set_clear_and_validate(module):
 def test_new_animations_and_paired_song(module):
     """Space/reef/task scenes validate; a mapping track starts the bed."""
     for name in ("underwater", "starfield", "nebula", "galaxy", "code", "arcade", "gears", "dice",
-                 "puzzle", "bistro", "tailor", "unbox", "aperture", "circuit", "photons"):
+                 "puzzle", "bistro", "tailor", "unbox", "aperture", "circuit", "photons",
+                 "christmastree", "sleigh", "snowman"):
         result = module.push("back", animation=name)
         assert result.ok is True, name
         assert result.state["animation"] == name

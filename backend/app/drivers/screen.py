@@ -39,6 +39,7 @@ ANIMATIONS = (
     "code", "arcade", "gears", "dice",  # task scenes: programming, gaming, crafting/gunpla, D&D
     "puzzle", "bistro", "tailor", "unbox", "aperture", "circuit",  # puzzle, food, sewing/cosplay, unboxing, camera, tech news
     "photons",  # Scotty Photon signature: particle/wave stream
+    "christmastree", "sleigh", "snowman",  # holiday set
 )  # looping kiosk scenes (own layer)
 
 FONTS = (

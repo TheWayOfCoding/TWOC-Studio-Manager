@@ -570,6 +570,322 @@ function drawDice(t) {
     poly(W * d.x, H * d.y + bob, d.s, [20, 12, 8, 6][i], Math.sin(t * 0.4 + d.ph) * 0.5, d.color, ["20", "12", "8", "6"][i]);
   });
 }
+function snowLayer(t, count, seedBase, maxR, fallDiv) {
+  const W = animCanvas.width, H = animCanvas.height;
+  for (let i = 0; i < count; i++) {
+    const dur = fallDiv * (0.7 + frac(i * 0.37) * 0.6);
+    const y = H * frac(t / dur + i * 0.417 + seedBase);
+    const x = W * frac(i * 0.731 + seedBase) + Math.sin(cyc(t, 6) + i * 1.3) * 14;
+    gtx.globalAlpha = 0.35 + 0.6 * frac(i * 0.53);
+    gtx.fillStyle = "#ffffff";
+    gtx.beginPath(); gtx.arc(x, y, Math.max(1, maxR * (0.6 + frac(i * 0.29) * 0.8)), 0, 2 * Math.PI); gtx.fill();
+  }
+  gtx.globalAlpha = 1;
+}
+function drawChristmasTree(t) {
+  const W = animCanvas.width, H = animCanvas.height, unit = Math.min(W, H);
+  const bg = gtx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, "#081a12"); bg.addColorStop(0.65, "#0a2417"); bg.addColorStop(1, "#06130b");
+  gtx.fillStyle = bg; gtx.fillRect(0, 0, W, H);
+  starLayer(t, 70, 0.29, 1.5);
+  const cx = W * 0.5, base = H * 0.86, top = H * 0.17, hTot = base - top;
+  const glow = gtx.createRadialGradient(cx, H * 0.52, 10, cx, H * 0.52, unit * 0.55);
+  glow.addColorStop(0, "rgba(255,190,90,0.20)"); glow.addColorStop(1, "rgba(255,190,90,0)");
+  gtx.fillStyle = glow; gtx.fillRect(0, 0, W, H);
+  gtx.fillStyle = "#e8eef4";
+  gtx.beginPath(); gtx.moveTo(0, H);
+  gtx.quadraticCurveTo(W * 0.5, base - unit * 0.02, W, H * 0.95);
+  gtx.lineTo(W, H); gtx.closePath(); gtx.fill();
+  gtx.fillStyle = "#5a3a1e";
+  gtx.fillRect(cx - unit * 0.035, base - unit * 0.01, unit * 0.07, unit * 0.09);
+  const tiers = [
+    [0.0, 0.46, 0.17], [0.30, 0.46, 0.25], [0.55, 0.45, 0.34],
+  ]; // [top fraction, height fraction, half-width in units]
+  tiers.forEach(([tf, hf, hw]) => {
+    const ty = top + tf * hTot, th = hf * hTot, tw = hw * unit;
+    gtx.fillStyle = "#1d5c34";
+    gtx.beginPath();
+    gtx.moveTo(cx - tw, ty + th); gtx.lineTo(cx, ty); gtx.lineTo(cx + tw, ty + th);
+    gtx.closePath(); gtx.fill();
+    gtx.fillStyle = "rgba(120,220,150,0.16)";
+    gtx.beginPath();
+    gtx.moveTo(cx, ty); gtx.lineTo(cx + tw, ty + th); gtx.lineTo(cx + tw * 0.3, ty + th);
+    gtx.closePath(); gtx.fill();
+  });
+  gtx.strokeStyle = "rgba(240,200,90,0.85)"; gtx.lineWidth = 3;
+  tiers.forEach(([tf, hf, hw], ti) => {
+    const ty = top + tf * hTot, th = hf * hTot, tw = hw * unit;
+    for (let k = 0; k < 2; k++) {
+      const fy = 0.35 + k * 0.35, yy = ty + fy * th, half = tw * (0.18 + 0.82 * fy) * 0.9;
+      gtx.globalAlpha = 0.55 + ti * 0.1;
+      gtx.beginPath(); gtx.moveTo(cx - half, yy);
+      gtx.quadraticCurveTo(cx, yy + th * 0.16, cx + half, yy); gtx.stroke();
+    }
+  });
+  gtx.globalAlpha = 1;
+  const baubleCols = ["#e23b3b", "#f2c14e", "#4d9de0", "#e8e8e8", "#7ac74f"];
+  for (let i = 0; i < 30; i++) {
+    const [tf, hf, hw] = tiers[i % 3];
+    const fy = frac(i * 0.37 + (i % 3) * 0.19);
+    const half = hw * unit * (0.15 + 0.85 * fy) * 0.85;
+    const x = cx + (frac(i * 0.618) - 0.5) * 2 * half;
+    const y = top + tf * hTot + fy * hf * hTot;
+    gtx.globalAlpha = 0.65 + 0.35 * Math.sin(t * (2 + (i % 4)) + i * 1.7);
+    gtx.fillStyle = baubleCols[i % baubleCols.length];
+    gtx.beginPath(); gtx.arc(x, y, unit * 0.015, 0, 2 * Math.PI); gtx.fill();
+  }
+  gtx.globalAlpha = 1;
+  [[-0.24, "#b03030", "#f2c14e"], [-0.13, "#2b7a8c", "#e8e8e8"], [0.19, "#c8922a", "#7a1f1f"]].forEach(([off, color, ribbon], gi) => {
+    const gw = unit * 0.09, gh = unit * 0.065, x = cx + off * unit, y = base + unit * 0.01 - Math.abs(Math.sin(t * 1.2 + gi * 2)) * unit * 0.004;
+    gtx.fillStyle = color; gtx.fillRect(x - gw / 2, y - gh, gw, gh);
+    gtx.fillStyle = ribbon;
+    gtx.fillRect(x - gw * 0.08, y - gh, gw * 0.16, gh);
+    gtx.fillRect(x - gw / 2, y - gh * 0.55, gw, gh * 0.18);
+  });
+  const starR = unit * 0.045 * (1 + 0.06 * Math.sin(t * 2.4));
+  const sGlow = gtx.createRadialGradient(cx, top - unit * 0.02, 2, cx, top - unit * 0.02, starR * 3.2);
+  sGlow.addColorStop(0, "rgba(255,215,110,0.55)"); sGlow.addColorStop(1, "rgba(255,215,110,0)");
+  gtx.fillStyle = sGlow; gtx.fillRect(cx - starR * 3.2, top - unit * 0.02 - starR * 3.2, starR * 6.4, starR * 6.4);
+  gtx.fillStyle = "#f2c14e";
+  gtx.beginPath();
+  for (let k = 0; k < 10; k++) {
+    const a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? starR * 0.45 : starR;
+    const px = cx + Math.cos(a) * rr, py = top - unit * 0.02 + Math.sin(a) * rr;
+    k ? gtx.lineTo(px, py) : gtx.moveTo(px, py);
+  }
+  gtx.closePath(); gtx.fill();
+  snowLayer(t, 90, 0.31, Math.max(1.2, unit * 0.004), 9);
+}
+function drawReindeer(x, y, s, t, phase, nose) {
+  const gallop = Math.sin(t * 9 + phase);
+  gtx.save(); gtx.translate(x, y);
+  gtx.strokeStyle = "#241610"; gtx.fillStyle = "#2e1c11";
+  gtx.lineWidth = Math.max(2, s * 0.045); gtx.lineCap = "round";
+  [[-0.30, gallop], [-0.18, -gallop], [0.24, -gallop], [0.36, gallop]].forEach(([lx, sw]) => {
+    gtx.beginPath(); gtx.moveTo(s * lx, s * 0.10);
+    gtx.lineTo(s * (lx + sw * 0.16), s * 0.34); gtx.stroke();
+  });
+  gtx.beginPath(); gtx.ellipse(0, 0, s * 0.42, s * 0.20, 0, 0, 2 * Math.PI); gtx.fill();
+  gtx.beginPath();
+  gtx.moveTo(s * 0.30, -s * 0.08); gtx.lineTo(s * 0.52, -s * 0.34);
+  gtx.lineTo(s * 0.64, -s * 0.26); gtx.lineTo(s * 0.44, s * 0.08);
+  gtx.closePath(); gtx.fill();
+  gtx.beginPath(); gtx.ellipse(s * 0.58, -s * 0.30, s * 0.13, s * 0.09, -0.5, 0, 2 * Math.PI); gtx.fill();
+  gtx.lineWidth = Math.max(1.5, s * 0.03);
+  gtx.beginPath();
+  gtx.moveTo(s * 0.52, -s * 0.38); gtx.lineTo(s * 0.46, -s * 0.62); gtx.lineTo(s * 0.38, -s * 0.70);
+  gtx.moveTo(s * 0.50, -s * 0.50); gtx.lineTo(s * 0.40, -s * 0.56);
+  gtx.moveTo(s * 0.58, -s * 0.36); gtx.lineTo(s * 0.58, -s * 0.60); gtx.lineTo(s * 0.68, -s * 0.66);
+  gtx.stroke();
+  gtx.beginPath(); gtx.moveTo(-s * 0.40, -s * 0.04);
+  gtx.lineTo(-s * 0.54, -s * 0.14 + gallop * s * 0.03); gtx.stroke();
+  if (nose) {
+    gtx.fillStyle = "rgba(255,70,60," + (0.7 + 0.3 * Math.sin(t * 4)) + ")";
+    gtx.beginPath(); gtx.arc(s * 0.70, -s * 0.28, s * 0.045, 0, 2 * Math.PI); gtx.fill();
+  }
+  gtx.restore();
+}
+function drawSleigh(t) {
+  const W = animCanvas.width, H = animCanvas.height, unit = Math.min(W, H);
+  const sky = gtx.createLinearGradient(0, 0, 0, H);
+  sky.addColorStop(0, "#040816"); sky.addColorStop(0.6, "#0a1830"); sky.addColorStop(1, "#12263f");
+  gtx.fillStyle = sky; gtx.fillRect(0, 0, W, H);
+  starLayer(t, 170, 0.43, 1.8);
+  const mx = W * 0.82, my = H * 0.16, mr = unit * 0.055;
+  const mGlow = gtx.createRadialGradient(mx, my, 2, mx, my, mr * 3.4);
+  mGlow.addColorStop(0, "rgba(244,236,216,0.4)"); mGlow.addColorStop(1, "rgba(244,236,216,0)");
+  gtx.fillStyle = mGlow; gtx.fillRect(mx - mr * 3.4, my - mr * 3.4, mr * 6.8, mr * 6.8);
+  gtx.fillStyle = "#f4ecd8";
+  gtx.beginPath(); gtx.arc(mx, my, mr, 0, 2 * Math.PI); gtx.fill();
+  gtx.fillStyle = "#16294a";
+  gtx.beginPath(); gtx.moveTo(0, H);
+  gtx.quadraticCurveTo(W * 0.3, H * 0.78, W * 0.55, H * 0.86);
+  gtx.quadraticCurveTo(W * 0.8, H * 0.93, W, H * 0.85);
+  gtx.lineTo(W, H); gtx.closePath(); gtx.fill();
+  gtx.fillStyle = "#dfe9f5";
+  gtx.beginPath(); gtx.moveTo(0, H);
+  gtx.quadraticCurveTo(W * 0.45, H * 0.88, W, H * 0.94);
+  gtx.lineTo(W, H); gtx.closePath(); gtx.fill();
+  for (let i = 0; i < 7; i++) {
+    const px = W * (0.06 + i * 0.145) + Math.sin(i * 7.3) * W * 0.02, ph = unit * (0.10 + frac(i * 0.37) * 0.07);
+    const py = H * 0.965 - Math.sin(i * 1.9) * unit * 0.015;
+    gtx.fillStyle = "#1d3a2a";
+    gtx.beginPath();
+    gtx.moveTo(px - ph * 0.32, py); gtx.lineTo(px, py - ph); gtx.lineTo(px + ph * 0.32, py);
+    gtx.closePath(); gtx.fill();
+  }
+  const cabX = W * 0.10, cabY = H * 0.90, cabW = unit * 0.13, cabH = unit * 0.085;
+  gtx.fillStyle = "#3a2a1c"; gtx.fillRect(cabX - cabW / 2, cabY - cabH, cabW, cabH);
+  gtx.fillStyle = "#e8eef4";
+  gtx.beginPath();
+  gtx.moveTo(cabX - cabW * 0.62, cabY - cabH); gtx.lineTo(cabX, cabY - cabH * 1.55); gtx.lineTo(cabX + cabW * 0.62, cabY - cabH);
+  gtx.closePath(); gtx.fill();
+  gtx.fillStyle = "#ffb450";
+  gtx.globalAlpha = 0.85 + 0.15 * Math.sin(t * 7);
+  gtx.fillRect(cabX - cabW * 0.22, cabY - cabH * 0.72, cabW * 0.2, cabH * 0.34);
+  gtx.fillRect(cabX + cabW * 0.08, cabY - cabH * 0.72, cabW * 0.2, cabH * 0.34);
+  gtx.globalAlpha = 1;
+  for (let i = 0; i < 3; i++) {
+    const rise = frac(t / 6 + i * 0.33);
+    gtx.globalAlpha = 0.4 * (1 - rise);
+    gtx.fillStyle = "#cfd8e2";
+    gtx.beginPath(); gtx.arc(cabX + cabW * 0.3 + Math.sin(cyc(t, 9) + i * 2) * 5, cabY - cabH * 1.5 - rise * unit * 0.12, unit * 0.012 + rise * unit * 0.014, 0, 2 * Math.PI); gtx.fill();
+  }
+  gtx.globalAlpha = 1;
+  const p = frac(t / 30), sx = W * (-0.28 + p * 1.56);
+  const sy = H * (0.34 - p * 0.05) + Math.sin(t * 1.6) * unit * 0.012;
+  const s = unit * 0.17;
+  gtx.strokeStyle = "rgba(220,190,140,0.8)"; gtx.lineWidth = Math.max(1.5, s * 0.02);
+  gtx.beginPath();
+  gtx.moveTo(sx + s * 0.30, sy + s * 0.02); gtx.lineTo(sx + s * 0.78, sy - s * 0.02);
+  gtx.moveTo(sx + s * 0.30, sy + s * 0.08); gtx.lineTo(sx + s * 1.15, sy - s * 0.16);
+  gtx.stroke();
+  drawReindeer(sx + s * 1.30, sy - s * 0.30, s * 0.62, t, 0, true);
+  drawReindeer(sx + s * 0.92, sy - s * 0.04, s * 0.58, t, 2.1, false);
+  gtx.save(); gtx.translate(sx, sy);
+  gtx.strokeStyle = "#c8a028"; gtx.lineWidth = Math.max(2, s * 0.028);
+  gtx.beginPath(); gtx.moveTo(-s * 0.52, s * 0.30);
+  gtx.quadraticCurveTo(0, s * 0.42, s * 0.52, s * 0.22); gtx.stroke();
+  gtx.fillStyle = "#8c2424";
+  gtx.beginPath();
+  gtx.moveTo(-s * 0.50, -s * 0.06);
+  gtx.quadraticCurveTo(-s * 0.52, s * 0.26, -s * 0.28, s * 0.30);
+  gtx.lineTo(s * 0.28, s * 0.28);
+  gtx.quadraticCurveTo(s * 0.52, s * 0.22, s * 0.50, -s * 0.02);
+  gtx.quadraticCurveTo(s * 0.54, -s * 0.20, s * 0.38, -s * 0.18);
+  gtx.lineTo(-s * 0.30, -s * 0.14);
+  gtx.closePath(); gtx.fill();
+  gtx.fillStyle = "#c9a06a";
+  [[-0.38, -0.22], [-0.28, -0.32], [-0.42, -0.32]].forEach(([ox, oy]) => {
+    gtx.beginPath(); gtx.arc(s * ox, s * oy, s * 0.13, 0, 2 * Math.PI); gtx.fill();
+  });
+  gtx.fillStyle = "#b03030";
+  gtx.beginPath(); gtx.ellipse(-s * 0.02, -s * 0.22, s * 0.20, s * 0.24, 0.15, 0, 2 * Math.PI); gtx.fill();
+  gtx.fillStyle = "#f2c9a0";
+  gtx.beginPath(); gtx.arc(s * 0.10, -s * 0.46, s * 0.11, 0, 2 * Math.PI); gtx.fill();
+  gtx.fillStyle = "#f4f4f4";
+  gtx.beginPath();
+  gtx.moveTo(s * 0.02, -s * 0.42); gtx.lineTo(s * 0.20, -s * 0.42); gtx.lineTo(s * 0.14, -s * 0.24);
+  gtx.closePath(); gtx.fill();
+  gtx.fillStyle = "#b03030";
+  gtx.beginPath();
+  gtx.moveTo(s * 0.00, -s * 0.52); gtx.lineTo(s * 0.22, -s * 0.52); gtx.lineTo(s * 0.16, -s * 0.68);
+  gtx.closePath(); gtx.fill();
+  gtx.fillRect(-s * 0.02, -s * 0.56, s * 0.26, s * 0.07);
+  gtx.beginPath(); gtx.arc(s * 0.20, -s * 0.68, s * 0.045, 0, 2 * Math.PI); gtx.fill();
+  gtx.fillStyle = "#f2c14e";
+  for (let i = 0; i < 3; i++) {
+    gtx.globalAlpha = 0.6 + 0.4 * Math.sin(t * 6 + i * 2.1);
+    gtx.beginPath(); gtx.arc(s * (0.34 + i * 0.07), -s * 0.10 + i * s * 0.05, s * 0.028, 0, 2 * Math.PI); gtx.fill();
+  }
+  gtx.globalAlpha = 1;
+  gtx.restore();
+  for (let k = 0; k < 12; k++) {
+    const back = frac(t * 0.9 + k * 0.13);
+    gtx.globalAlpha = 0.55 * (1 - back);
+    gtx.fillStyle = "#ffe9a8";
+    gtx.fillRect(sx - back * s * 1.8, sy + Math.sin(t * 3 + k * 2) * 8 + back * s * 0.2, 3, 3);
+  }
+  gtx.globalAlpha = 1;
+  snowLayer(t, 60, 0.71, Math.max(1.2, unit * 0.0035), 11);
+}
+function drawPine(x, baseY, hgt) {
+  for (let i = 0; i < 3; i++) {
+    const ty = baseY - hgt * (0.45 + i * 0.22), tw = hgt * (0.30 - i * 0.06);
+    gtx.fillStyle = i % 2 ? "#17301f" : "#1d3a2a";
+    gtx.beginPath();
+    gtx.moveTo(x - tw, ty + hgt * 0.30); gtx.lineTo(x, ty); gtx.lineTo(x + tw, ty + hgt * 0.30);
+    gtx.closePath(); gtx.fill();
+    gtx.fillStyle = "rgba(240,246,252,0.85)";
+    gtx.beginPath();
+    gtx.moveTo(x - tw * 0.45, ty + hgt * 0.15); gtx.lineTo(x, ty); gtx.lineTo(x + tw * 0.45, ty + hgt * 0.15);
+    gtx.closePath(); gtx.fill();
+  }
+  gtx.fillStyle = "#4a2c14";
+  gtx.fillRect(x - hgt * 0.03, baseY - hgt * 0.02, hgt * 0.06, hgt * 0.06);
+}
+function drawSnowman(t) {
+  const W = animCanvas.width, H = animCanvas.height, unit = Math.min(W, H);
+  const bg = gtx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, "#101d33"); bg.addColorStop(0.55, "#27436b"); bg.addColorStop(1, "#33507c");
+  gtx.fillStyle = bg; gtx.fillRect(0, 0, W, H);
+  starLayer(t, 50, 0.83, 1.4);
+  const groundY = H * 0.90;
+  gtx.fillStyle = "#e8eef4";
+  gtx.beginPath(); gtx.moveTo(0, H);
+  gtx.quadraticCurveTo(W * 0.5, groundY - unit * 0.02, W, H * 0.95);
+  gtx.lineTo(W, H); gtx.closePath(); gtx.fill();
+  drawPine(W * 0.10, H * 0.985, unit * 0.50);
+  drawPine(W * 0.21, H * 0.97, unit * 0.36);
+  drawPine(W * 0.89, H * 0.985, unit * 0.46);
+  drawPine(W * 0.79, H * 0.97, unit * 0.33);
+  const cx = W * 0.5;
+  const rBase = unit * 0.155, rMid = unit * 0.115, rHead = unit * 0.082;
+  const yBase = groundY - rBase * 0.85, yMid = yBase - rBase * 0.72 - rMid * 0.72, yHead = yMid - rMid * 0.70 - rHead * 0.72;
+  gtx.strokeStyle = "#6b4a2a"; gtx.lineWidth = Math.max(3, unit * 0.009); gtx.lineCap = "round";
+  const wave = Math.sin(t * 1.8) * unit * 0.03;
+  gtx.beginPath();
+  gtx.moveTo(cx - rMid * 0.8, yMid - rMid * 0.2);
+  gtx.lineTo(cx - rMid * 1.9, yMid - rMid * 1.1 + wave);
+  gtx.moveTo(cx - rMid * 1.9, yMid - rMid * 1.1 + wave);
+  gtx.lineTo(cx - rMid * 2.15, yMid - rMid * 1.35 + wave);
+  gtx.moveTo(cx - rMid * 1.9, yMid - rMid * 1.1 + wave);
+  gtx.lineTo(cx - rMid * 2.25, yMid - rMid * 1.15 + wave);
+  gtx.moveTo(cx + rMid * 0.8, yMid + rMid * 0.1);
+  gtx.lineTo(cx + rMid * 1.8, yMid - rMid * 0.5 + Math.sin(t * 1.3) * unit * 0.012);
+  gtx.stroke();
+  [[yBase, rBase], [yMid, rMid], [yHead, rHead]].forEach(([yy, rr]) => {
+    const shade = gtx.createRadialGradient(cx - rr * 0.3, yy - rr * 0.35, rr * 0.2, cx, yy, rr * 1.15);
+    shade.addColorStop(0, "#ffffff"); shade.addColorStop(1, "#c9dcf2");
+    gtx.fillStyle = shade;
+    gtx.beginPath(); gtx.arc(cx, yy, rr, 0, 2 * Math.PI); gtx.fill();
+  });
+  gtx.fillStyle = "#1c2430";
+  [0.08, 0.5, 0.9].forEach((bf) => {
+    gtx.beginPath(); gtx.arc(cx, yMid - rMid * 0.55 + bf * rMid * 1.1, unit * 0.011, 0, 2 * Math.PI); gtx.fill();
+  });
+  gtx.fillStyle = "#c22f2f";
+  gtx.beginPath(); gtx.ellipse(cx, yHead + rHead * 0.78, rHead * 1.08, rHead * 0.34, 0, 0, 2 * Math.PI); gtx.fill();
+  gtx.fillStyle = "#a32424";
+  gtx.fillRect(cx + rHead * 0.55, yHead + rHead * 0.55, rHead * 0.22, rHead * 0.75);
+  const flutter = Math.sin(t * 3.2) * unit * 0.018;
+  gtx.fillStyle = "#c22f2f";
+  gtx.beginPath();
+  gtx.moveTo(cx + rHead * 0.62, yHead + rHead * 0.62);
+  gtx.quadraticCurveTo(cx + rHead * 1.5, yHead + rHead * 0.75 + flutter, cx + rHead * 1.85, yHead + rHead * 1.30 + flutter * 1.6);
+  gtx.lineTo(cx + rHead * 1.15, yHead + rHead * 1.32 + flutter);
+  gtx.quadraticCurveTo(cx + rHead * 0.95, yHead + rHead * 1.0, cx + rHead * 0.62, yHead + rHead * 0.95);
+  gtx.closePath(); gtx.fill();
+  gtx.fillStyle = "#1c2430";
+  gtx.beginPath(); gtx.arc(cx - rHead * 0.32, yHead - rHead * 0.12, unit * 0.009, 0, 2 * Math.PI); gtx.fill();
+  gtx.beginPath(); gtx.arc(cx + rHead * 0.32, yHead - rHead * 0.12, unit * 0.009, 0, 2 * Math.PI); gtx.fill();
+  gtx.fillStyle = "#e87820";
+  gtx.beginPath();
+  gtx.moveTo(cx, yHead + rHead * 0.08);
+  gtx.lineTo(cx + rHead * 1.15, yHead + rHead * 0.30);
+  gtx.lineTo(cx, yHead + rHead * 0.28);
+  gtx.closePath(); gtx.fill();
+  gtx.fillStyle = "#1c2430";
+  for (let i = 0; i < 5; i++) {
+    const a = 0.5 + i * 0.28;
+    gtx.beginPath(); gtx.arc(cx + Math.cos(a) * rHead * 0.48, yHead + Math.sin(a) * rHead * 0.48 + rHead * 0.05, unit * 0.006, 0, 2 * Math.PI); gtx.fill();
+  }
+  gtx.globalAlpha = 0.45; gtx.fillStyle = "#f2a0a0";
+  gtx.beginPath(); gtx.arc(cx - rHead * 0.62, yHead + rHead * 0.22, rHead * 0.20, 0, 2 * Math.PI); gtx.fill();
+  gtx.beginPath(); gtx.arc(cx + rHead * 0.62, yHead + rHead * 0.22, rHead * 0.20, 0, 2 * Math.PI); gtx.fill();
+  gtx.globalAlpha = 1;
+  gtx.save();
+  gtx.translate(cx, yHead - rHead * 0.82);
+  gtx.rotate(-0.10 + Math.sin(t * 0.8) * 0.02);
+  gtx.fillStyle = "#14181f";
+  gtx.beginPath(); gtx.ellipse(0, 0, rHead * 1.25, rHead * 0.20, 0, 0, 2 * Math.PI); gtx.fill();
+  gtx.fillRect(-rHead * 0.72, -rHead * 1.15, rHead * 1.44, rHead * 1.15);
+  gtx.fillStyle = "#c22f2f";
+  gtx.fillRect(-rHead * 0.72, -rHead * 0.34, rHead * 1.44, rHead * 0.26);
+  gtx.restore();
+  snowLayer(t, 70, 0.17, Math.max(1.2, unit * 0.0032), 12);
+  snowLayer(t, 90, 0.53, Math.max(1.6, unit * 0.005), 6.5);
+}
 function drawScene(name, t, dt) {
   if (name === "fireplace") drawFireplace(t);
   else if (name === "fishtank") drawFishtank(t, dt);
@@ -588,6 +904,9 @@ function drawScene(name, t, dt) {
   else if (name === "aperture") drawAperture(t);
   else if (name === "circuit") drawCircuit(t, dt);
   else if (name === "photons") drawPhotons(t);
+  else if (name === "christmastree") drawChristmasTree(t);
+  else if (name === "sleigh") drawSleigh(t);
+  else if (name === "snowman") drawSnowman(t);
 }
 function startAnim(name) {
   if (animName === name && animRaf) return;
