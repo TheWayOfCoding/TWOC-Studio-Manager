@@ -106,6 +106,7 @@ def test_control_screen_theme_select_ttl_and_clear_present():
         '<option value="fishtank"',
         '<option value="christmastree"',
         '<option value="sleigh"',
+        "Santa\\'s sleigh",  # escaped: label lives in a single-quoted JS string
         '<option value="snowman"',
         "screenClear()",
         "text_ttl_s",
