@@ -596,6 +596,8 @@ function drawChristmasTree(t) {
   gtx.beginPath(); gtx.moveTo(0, H);
   gtx.quadraticCurveTo(W * 0.5, base - unit * 0.02, W, H * 0.95);
   gtx.lineTo(W, H); gtx.closePath(); gtx.fill();
+  // Snow surface of the mound above (t equals x fraction, as in snowman).
+  const surfY = (xf) => (1 - xf) * (1 - xf) * H + 2 * xf * (1 - xf) * (base - unit * 0.02) + xf * xf * H * 0.95;
   gtx.fillStyle = "#5a3a1e";
   gtx.fillRect(cx - unit * 0.035, base - unit * 0.01, unit * 0.07, unit * 0.09);
   const tiers = [
@@ -616,27 +618,31 @@ function drawChristmasTree(t) {
   tiers.forEach(([tf, hf, hw], ti) => {
     const ty = top + tf * hTot, th = hf * hTot, tw = hw * unit;
     for (let k = 0; k < 2; k++) {
-      const fy = 0.35 + k * 0.35, yy = ty + fy * th, half = tw * (0.18 + 0.82 * fy) * 0.9;
+      const fy = 0.45 + k * 0.3, yy = ty + fy * th, half = tw * fy * 0.96;
       gtx.globalAlpha = 0.55 + ti * 0.1;
       gtx.beginPath(); gtx.moveTo(cx - half, yy);
       gtx.quadraticCurveTo(cx, yy + th * 0.16, cx + half, yy); gtx.stroke();
     }
   });
   gtx.globalAlpha = 1;
-  const baubleCols = ["#e23b3b", "#f2c14e", "#4d9de0", "#e8e8e8", "#7ac74f"];
-  for (let i = 0; i < 30; i++) {
-    const [tf, hf, hw] = tiers[i % 3];
-    const fy = frac(i * 0.37 + (i % 3) * 0.19);
-    const half = hw * unit * (0.15 + 0.85 * fy) * 0.85;
-    const x = cx + (frac(i * 0.618) - 0.5) * 2 * half;
-    const y = top + tf * hTot + fy * hf * hTot;
-    gtx.globalAlpha = 0.65 + 0.35 * Math.sin(t * (2 + (i % 4)) + i * 1.7);
-    gtx.fillStyle = baubleCols[i % baubleCols.length];
-    gtx.beginPath(); gtx.arc(x, y, unit * 0.015, 0, 2 * Math.PI); gtx.fill();
-  }
+  const baubleCols = ["#e23b3b", "#f2c14e", "#4d9de0", "#e8e8e8", "#e27090"];
+  tiers.forEach(([tf, hf, hw], ti) => {
+    const count = [9, 11, 13][ti];
+    for (let i = 0; i < count; i++) {
+      const seed = ti * 17 + i;
+      const fy = 0.18 + 0.72 * frac(seed * 0.37 + ti * 0.11);
+      const half = hw * unit * fy * 0.92;
+      const x = cx + (frac(seed * 0.618) - 0.5) * 2 * half;
+      const y = top + tf * hTot + fy * hf * hTot;
+      gtx.globalAlpha = 0.65 + 0.35 * Math.sin(t * (2 + (seed % 4)) + seed * 1.7);
+      gtx.fillStyle = baubleCols[seed % baubleCols.length];
+      gtx.beginPath(); gtx.arc(x, y, unit * 0.016, 0, 2 * Math.PI); gtx.fill();
+    }
+  });
   gtx.globalAlpha = 1;
-  [[-0.24, "#b03030", "#f2c14e"], [-0.13, "#2b7a8c", "#e8e8e8"], [0.19, "#c8922a", "#7a1f1f"]].forEach(([off, color, ribbon], gi) => {
-    const gw = unit * 0.09, gh = unit * 0.065, x = cx + off * unit, y = base + unit * 0.01 - Math.abs(Math.sin(t * 1.2 + gi * 2)) * unit * 0.004;
+  [[-0.27, "#b03030", "#f2c14e"], [-0.14, "#2b7a8c", "#e8e8e8"], [0.21, "#c8922a", "#7a1f1f"]].forEach(([off, color, ribbon], gi) => {
+    const gw = unit * 0.09, gh = unit * 0.065, x = cx + off * unit;
+    const y = surfY(x / W) + unit * 0.015 - Math.abs(Math.sin(t * 1.2 + gi * 2)) * unit * 0.004;
     gtx.fillStyle = color; gtx.fillRect(x - gw / 2, y - gh, gw, gh);
     gtx.fillStyle = ribbon;
     gtx.fillRect(x - gw * 0.08, y - gh, gw * 0.16, gh);
@@ -706,15 +712,23 @@ function drawSleigh(t) {
   gtx.beginPath(); gtx.moveTo(0, H);
   gtx.quadraticCurveTo(W * 0.45, H * 0.88, W, H * 0.94);
   gtx.lineTo(W, H); gtx.closePath(); gtx.fill();
+  // Front-snow surface: x(t)/W = 0.9t + 0.1t^2, invert for t at xf.
+  const frontSurfY = (xf) => {
+    const t = (-0.9 + Math.sqrt(0.81 + 0.4 * xf)) / 0.2;
+    return (1 - t) * (1 - t) * H + 2 * t * (1 - t) * H * 0.88 + t * t * H * 0.94;
+  };
   for (let i = 0; i < 7; i++) {
     const px = W * (0.06 + i * 0.145) + Math.sin(i * 7.3) * W * 0.02, ph = unit * (0.10 + frac(i * 0.37) * 0.07);
-    const py = H * 0.965 - Math.sin(i * 1.9) * unit * 0.015;
+    const sy = frontSurfY(Math.max(0, Math.min(1, px / W)));
+    gtx.fillStyle = "#4a2c14";
+    gtx.fillRect(px - ph * 0.045, sy - ph * 0.16, ph * 0.09, ph * 0.19);
     gtx.fillStyle = "#1d3a2a";
     gtx.beginPath();
-    gtx.moveTo(px - ph * 0.32, py); gtx.lineTo(px, py - ph); gtx.lineTo(px + ph * 0.32, py);
+    gtx.moveTo(px - ph * 0.32, sy - ph * 0.10); gtx.lineTo(px, sy - ph * 0.10 - ph); gtx.lineTo(px + ph * 0.32, sy - ph * 0.10);
     gtx.closePath(); gtx.fill();
   }
-  const cabX = W * 0.10, cabY = H * 0.90, cabW = unit * 0.13, cabH = unit * 0.085;
+  const cabX = W * 0.10, cabW = unit * 0.13, cabH = unit * 0.085;
+  const cabY = frontSurfY(0.10) + cabH * 0.25;
   gtx.fillStyle = "#3a2a1c"; gtx.fillRect(cabX - cabW / 2, cabY - cabH, cabW, cabH);
   gtx.fillStyle = "#e8eef4";
   gtx.beginPath();
@@ -789,20 +803,24 @@ function drawSleigh(t) {
   gtx.globalAlpha = 1;
   snowLayer(t, 60, 0.71, Math.max(1.2, unit * 0.0035), 11);
 }
-function drawPine(x, baseY, hgt) {
-  for (let i = 0; i < 3; i++) {
-    const ty = baseY - hgt * (0.45 + i * 0.22), tw = hgt * (0.30 - i * 0.06);
-    gtx.fillStyle = i % 2 ? "#17301f" : "#1d3a2a";
+function drawPine(x, surfY, hgt) {
+  // surfY is the snow surface at this x: trunk foot buries into it,
+  // a stump shows above the snow, foliage hem overlaps the trunk top.
+  gtx.fillStyle = "#4a2c14";
+  gtx.fillRect(x - hgt * 0.035, surfY - hgt * 0.13, hgt * 0.07, hgt * 0.16);
+  for (let k = 0; k < 3; k++) {
+    const tierBottom = surfY - hgt * (0.08 + k * 0.24);
+    const tierTop = tierBottom - hgt * 0.34;
+    const tw = hgt * (0.30 - k * 0.07);
+    gtx.fillStyle = k % 2 ? "#17301f" : "#1d3a2a";
     gtx.beginPath();
-    gtx.moveTo(x - tw, ty + hgt * 0.30); gtx.lineTo(x, ty); gtx.lineTo(x + tw, ty + hgt * 0.30);
+    gtx.moveTo(x - tw, tierBottom); gtx.lineTo(x, tierTop); gtx.lineTo(x + tw, tierBottom);
     gtx.closePath(); gtx.fill();
     gtx.fillStyle = "rgba(240,246,252,0.85)";
     gtx.beginPath();
-    gtx.moveTo(x - tw * 0.45, ty + hgt * 0.15); gtx.lineTo(x, ty); gtx.lineTo(x + tw * 0.45, ty + hgt * 0.15);
+    gtx.moveTo(x - tw * 0.42, tierTop + hgt * 0.13); gtx.lineTo(x, tierTop); gtx.lineTo(x + tw * 0.42, tierTop + hgt * 0.13);
     gtx.closePath(); gtx.fill();
   }
-  gtx.fillStyle = "#4a2c14";
-  gtx.fillRect(x - hgt * 0.03, baseY - hgt * 0.02, hgt * 0.06, hgt * 0.06);
 }
 function drawSnowman(t) {
   const W = animCanvas.width, H = animCanvas.height, unit = Math.min(W, H);
@@ -811,17 +829,20 @@ function drawSnowman(t) {
   gtx.fillStyle = bg; gtx.fillRect(0, 0, W, H);
   starLayer(t, 50, 0.83, 1.4);
   const groundY = H * 0.90;
+  // Snow surface of the mound below (control x is mid-width, so the
+  // curve parameter t equals the x fraction): plant on this, not a Y.
+  const surfY = (xf) => (1 - xf) * (1 - xf) * H + 2 * xf * (1 - xf) * (groundY - unit * 0.02) + xf * xf * H * 0.95;
   gtx.fillStyle = "#e8eef4";
   gtx.beginPath(); gtx.moveTo(0, H);
   gtx.quadraticCurveTo(W * 0.5, groundY - unit * 0.02, W, H * 0.95);
   gtx.lineTo(W, H); gtx.closePath(); gtx.fill();
-  drawPine(W * 0.10, H * 0.985, unit * 0.50);
-  drawPine(W * 0.21, H * 0.97, unit * 0.36);
-  drawPine(W * 0.89, H * 0.985, unit * 0.46);
-  drawPine(W * 0.79, H * 0.97, unit * 0.33);
+  drawPine(W * 0.10, surfY(0.10), unit * 0.50);
+  drawPine(W * 0.21, surfY(0.21), unit * 0.36);
+  drawPine(W * 0.89, surfY(0.89), unit * 0.46);
+  drawPine(W * 0.79, surfY(0.79), unit * 0.33);
   const cx = W * 0.5;
   const rBase = unit * 0.155, rMid = unit * 0.115, rHead = unit * 0.082;
-  const yBase = groundY - rBase * 0.85, yMid = yBase - rBase * 0.72 - rMid * 0.72, yHead = yMid - rMid * 0.70 - rHead * 0.72;
+  const yBase = surfY(0.5) + rBase * 0.18 - rBase, yMid = yBase - rBase * 0.72 - rMid * 0.72, yHead = yMid - rMid * 0.70 - rHead * 0.72;
   gtx.strokeStyle = "#6b4a2a"; gtx.lineWidth = Math.max(3, unit * 0.009); gtx.lineCap = "round";
   const wave = Math.sin(t * 1.8) * unit * 0.03;
   gtx.beginPath();

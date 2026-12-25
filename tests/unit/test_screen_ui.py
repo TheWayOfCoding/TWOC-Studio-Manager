@@ -143,6 +143,8 @@ def test_kiosk_animation_scenes_present():
         "drawSleigh",
         "drawSnowman",
         "snowLayer",
+        "drawPine",
+        "frontSurfY",
         "spikeStar",
         "startOcean",
         "startSpace",
